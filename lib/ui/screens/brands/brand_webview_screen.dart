@@ -95,21 +95,10 @@ class _BrandWebViewScreenState extends State<BrandWebViewScreen> {
 
     final String lowerUrl = widget.url.toLowerCase();
     final bool isMeesho = lowerUrl.contains('meesho.com');
-    final bool isLacoste = lowerUrl.contains('lacoste.in');
 
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(const Color(0x00000000));
-
-    // Only set custom Desktop UA for Lacoste (to satisfy Magento/Varnish 54113 rule).
-    // For all other brands (especially Meesho on Akamai Bot Manager),
-    // we MUST leave the native platform User-Agent untouched so that
-    // TLS fingerprint, WebKit build version, and Client Hints match 100%.
-    if (isLacoste) {
-      const String desktopUA =
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
-      _controller.setUserAgent(desktopUA);
-    }
 
     _controller
       ..addJavaScriptChannel(
@@ -151,18 +140,7 @@ class _BrandWebViewScreenState extends State<BrandWebViewScreen> {
       _controller.clearLocalStorage();
     }
 
-    if (isLacoste) {
-      _controller.loadRequest(
-        Uri.parse(widget.url),
-        headers: {
-          'Accept':
-              'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-          'Accept-Language': 'en-US,en;q=0.9',
-        },
-      );
-    } else {
-      _controller.loadRequest(Uri.parse(widget.url));
-    }
+    _controller.loadRequest(Uri.parse(widget.url));
   }
 
   /// Injects a JavaScript monitor into the page that intercepts SPA navigation
@@ -178,6 +156,10 @@ class _BrandWebViewScreenState extends State<BrandWebViewScreen> {
           var url = (window.location.href || '').toLowerCase();
 
           // 1. Specific & general URL pattern checks
+          if (url.includes('hm.com')) {
+            if (url.includes('productpage')) return true;
+            return !!(document.querySelector('[data-testid="add-to-bag-button"], #picker-size, [data-testid="size-selector"], [class*="ProductDetail"]'));
+          }
           if (url.includes('/products/') || url.includes('/products') || url.includes('/product/') || url.includes('/product')) return true;
           if (url.includes('/dp/') || url.includes('/gp/product/') || url.includes('/gp/aw/d/') || url.includes('/p/')) return true;
           if (url.includes('myntra.com') && (url.includes('/buy') || /\/[0-9]{5,}/.test(url))) return true;
@@ -213,23 +195,13 @@ class _BrandWebViewScreenState extends State<BrandWebViewScreen> {
               return true;
             }
           }
-          // Lacoste (Magento): use DOM check below — URL alone is not reliable (category pages also end in .html)
 
-          // 2. Shopify check (non-Lacoste pages only)
+          // 2. Shopify check
           try {
             if (window.ShopifyAnalytics && window.ShopifyAnalytics.meta && window.ShopifyAnalytics.meta.product) return true;
           } catch(e) {}
 
-          // 3. Lacoste (Magento 2): use ONLY PDP-exclusive element IDs.
-          // form#product_addtocart_form and button#product-addtocart-button are generated
-          // by Magento ONLY on product detail pages — never on listing/category/sale pages.
-          if (url.includes('lacoste.in')) {
-            return !!(document.querySelector('form#product_addtocart_form') ||
-                      document.querySelector('button#product-addtocart-button') ||
-                      document.querySelector('button[data-action="add-to-cart"]'));
-          }
-
-          // 4. og:type=product metadata check (for non-Lacoste brands)
+          // 3. og:type=product metadata check
           var ogType = document.querySelector('meta[property="og:type"]');
           if (ogType && (ogType.content === 'product' || ogType.content === 'og:product')) return true;
 
@@ -319,8 +291,8 @@ class _BrandWebViewScreenState extends State<BrandWebViewScreen> {
         lowerUrl.contains('uniqlo.com') && lowerUrl.contains('/products');
     bool isZaraProduct = lowerUrl.contains('zara.com') &&
         (lowerUrl.contains('-p0') || lowerUrl.contains('.html'));
-    // Lacoste: no URL-based check — detection is handled entirely by the SPA monitor DOM checks
-    // (category pages also end in .html on Magento, so DOM detection is the only reliable signal)
+    bool isHmProduct =
+        lowerUrl.contains('hm.com') && lowerUrl.contains('productpage');
 
     // Snitch, Rare Rabbit, The Bear House, Meesho product URL checks
     bool isSnitchProduct = (lowerUrl.contains('snitch.com') ||
@@ -334,8 +306,8 @@ class _BrandWebViewScreenState extends State<BrandWebViewScreen> {
         (lowerUrl.contains('/p/') || lowerUrl.contains('/s/p/'));
 
     // Generic fallback for product URLs
-    bool isGenericProduct =
-        lowerUrl.contains('/products/') || lowerUrl.contains('/product/');
+    bool isGenericProduct = !lowerUrl.contains('hm.com') &&
+        (lowerUrl.contains('/products/') || lowerUrl.contains('/product/'));
 
     bool isProduct = isAmazonProduct ||
         isFlipkartProduct ||
@@ -346,6 +318,7 @@ class _BrandWebViewScreenState extends State<BrandWebViewScreen> {
         isSephoraProduct ||
         isUniqloProduct ||
         isZaraProduct ||
+        isHmProduct ||
         isSnitchProduct ||
         isRareRabbitProduct ||
         isBearHouseProduct ||
@@ -3127,140 +3100,280 @@ class _BrandWebViewScreenState extends State<BrandWebViewScreen> {
           return JSON.stringify(product);
         })();
       ''';
-    } else if (currentUrl.contains('lacoste.in')) {
+    } else if (currentUrl.contains('hm.com')) {
       return r'''
         (function() {
           var product = {};
 
-          // 1. TITLE — try JSON-LD first (most reliable on Magento)
-          try {
-            var scripts = document.querySelectorAll('script[type="application/ld+json"]');
-            for (var i = 0; i < scripts.length; i++) {
-              var data = JSON.parse(scripts[i].innerText);
-              var items = Array.isArray(data) ? data : [data];
-              for (var j = 0; j < items.length; j++) {
-                var item = items[j];
-                if (item["@type"] === "Product" || (item.offers && item.name)) {
-                  if (!product.title && item.name) product.title = item.name;
-                  if (!product.price && item.offers) {
-                    var offer = Array.isArray(item.offers) ? item.offers[0] : item.offers;
-                    var p = offer.price || offer.lowPrice;
-                    if (p) product.price = String(p).replace(/[^0-9]/g, "");
-                  }
-                  if (!product.image && item.image) {
-                    product.image = Array.isArray(item.image) ? item.image[0] : item.image;
-                  }
+          function parseHmPrice(raw) {
+            if (raw === undefined || raw === null) return 0;
+            var s = String(raw).replace(/,/g, '').replace(/[\u20b9\s]/g, '');
+            var m = s.match(/([0-9]+(?:\.[0-9]{1,2})?)/);
+            if (!m) return 0;
+            var n = parseFloat(m[1]);
+            if (!isFinite(n) || n <= 10 || n >= 500000) return 0;
+            return Math.round(n);
+          }
+
+          function isHmStruckOrOld(el) {
+            if (!el) return false;
+            var cur = el;
+            for (var d = 0; d < 5 && cur && cur !== document.body; d++) {
+              if (cur.tagName === 'DEL' || cur.tagName === 'S' || cur.tagName === 'STRIKE') return true;
+              var cls = (cur.className && typeof cur.className === 'string') ? cur.className.toLowerCase() : '';
+              if (cls.includes('strike') || cls.includes('cross') || cls.includes('line-through') ||
+                  cls.includes('regular') || cls.includes('original') || cls.includes('old-price')) {
+                return true;
+              }
+              try {
+                var cs = window.getComputedStyle(cur);
+                var td = (cs.textDecorationLine || cs.textDecoration || '');
+                if (td.includes('line-through')) return true;
+              } catch(_) {}
+              cur = cur.parentElement;
+            }
+            return false;
+          }
+
+          function isHmVisible(el) {
+            if (!el) return false;
+            try {
+              var rect = el.getBoundingClientRect();
+              if (rect.width === 0 || rect.height === 0) return false;
+              var cs = window.getComputedStyle(el);
+              if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') === 0) return false;
+              return true;
+            } catch(_) { return false; }
+          }
+
+          function extractHmPricesFromNode(container) {
+            var vals = [];
+            if (!container) return vals;
+            var nodes = container.querySelectorAll('span, div, p, strong, b, em, s, del');
+            var candidates = [container];
+            for (var i = 0; i < nodes.length; i++) candidates.push(nodes[i]);
+
+            for (var ci = 0; ci < candidates.length; ci++) {
+              var el = candidates[ci];
+              if (!isHmVisible(el)) continue;
+              if (el.closest && el.closest('footer')) continue;
+              // Prefer leaf currency nodes so struck MRP and sale price aren't conflated
+              var hasCurrencyChild = false;
+              var kids = el.children || [];
+              for (var ki = 0; ki < kids.length; ki++) {
+                if (/(?:\u20b9|Rs\.?\s*\d|INR\s*\d)/i.test(kids[ki].innerText || '')) {
+                  hasCurrencyChild = true;
                   break;
                 }
+              }
+              if (hasCurrencyChild) continue;
+              if (isHmStruckOrOld(el)) continue;
+
+              var txt = (el.innerText || '').trim();
+              if (!txt || txt.length > 60) continue;
+              if (/save|above|off\s+on|shipping|delivery|free|emi|member/i.test(txt)) continue;
+
+              var matches = txt.match(/(?:\u20b9|Rs\.?|INR)\s*[0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?/gi) || [];
+              for (var mi = 0; mi < matches.length; mi++) {
+                var pv = parseHmPrice(matches[mi]);
+                if (pv > 0) vals.push(pv);
+              }
+            }
+            return vals;
+          }
+
+          // 1. TITLE (prefer visible live DOM so variant switches stay current)
+          var titleCandidates = document.querySelectorAll('h1, [data-testid="product-name"], [class*="ProductName"]');
+          var titleEl = null;
+          for (var tci = 0; tci < titleCandidates.length; tci++) {
+            if (isHmVisible(titleCandidates[tci]) && (titleCandidates[tci].innerText || '').trim().length >= 2) {
+              titleEl = titleCandidates[tci];
+              break;
+            }
+          }
+          var title = titleEl ? titleEl.innerText.trim() : '';
+          if (!title) {
+            var ogTitle = document.querySelector('meta[property="og:title"]');
+            title = ogTitle ? ogTitle.content : document.title;
+          }
+          title = title.replace(/\s*[|\-]\s*H&M.*$/i, '').trim();
+          product.title = title;
+
+          // 2. PRICE (Anchored to PDP "MRP inclusive of all taxes" & visible title first)
+          // Isolates the main product's price block from "Style with" / "View products" / promo banners.
+          var price = '';
+
+          // Tier 1: DOM anchored to "MRP inclusive of all taxes"
+          try {
+            var taxEls = [];
+            var scanEls = document.querySelectorAll('p, span, div, small, em');
+            for (var si = 0; si < scanEls.length; si++) {
+              var sEl = scanEls[si];
+              if (sEl.children.length > 2) continue;
+              if (sEl.closest && sEl.closest('footer')) continue;
+              var sTxt = (sEl.innerText || '').trim();
+              if (sTxt.length > 80) continue;
+              if (/MRP\s+INCL(?:USIVE|\.?)\s+OF\s+ALL\s+TAXES/i.test(sTxt) && isHmVisible(sEl)) {
+                taxEls.push(sEl);
+              }
+            }
+            for (var ti = 0; ti < taxEls.length && !price; ti++) {
+              var cur = taxEls[ti];
+              for (var d = 0; d < 6 && cur && cur !== document.body; d++) {
+                var found = extractHmPricesFromNode(cur);
+                if (found.length > 0) {
+                  found.sort(function(a, b) { return a - b; });
+                  price = String(found[0]);
+                  break;
+                }
+                cur = cur.parentElement;
               }
             }
           } catch(_) {}
 
-          // 2. DOM TITLE fallback
-          if (!product.title) {
-            var titleEl = document.querySelector("h1.page-title") ||
-                          document.querySelector("h1.product-name") ||
-                          document.querySelector(".product-info-main h1") ||
-                          document.querySelector("h1");
-            var title = titleEl ? titleEl.innerText.trim() : document.title;
-            title = title.replace(/[|\-]\s*LACOSTE.*/i, "").trim();
-            product.title = title;
+          // Tier 2: DOM anchored to visible product title (<h1>)
+          if (!price && titleEl) {
+            try {
+              var tCur = titleEl;
+              for (var td = 0; td < 6 && tCur && tCur !== document.body; td++) {
+                var tFound = extractHmPricesFromNode(tCur);
+                if (tFound.length > 0) {
+                  tFound.sort(function(a, b) { return a - b; });
+                  price = String(tFound[0]);
+                  break;
+                }
+                tCur = tCur.parentElement;
+              }
+            } catch(_) {}
           }
 
-          // 3. PRICE fallback
-          if (!product.price) {
-            // Magento uses og:price:amount meta tag reliably
+          // Tier 3: Body text anchored to "MRP inclusive of all taxes"
+          if (!price) {
+            try {
+              var bodyText = (document.body.innerText || '').replace(/\u00a0/g, ' ');
+              var taxMatch = bodyText.match(/([^\r\n]{0,80}(?:\u20b9|Rs\.?|INR)\s*[0-9,]+(?:\.[0-9]{1,2})?[^\r\n]{0,40})[\r\n\s]{1,50}MRP\s+INCL(?:USIVE|\.?)\s+OF\s+ALL\s+TAXES/i);
+              if (taxMatch) {
+                var rMatches = taxMatch[1].match(/(?:\u20b9|Rs\.?|INR)\s*[0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?/gi) || [];
+                var rVals = [];
+                for (var ri = 0; ri < rMatches.length; ri++) {
+                  var rv = parseHmPrice(rMatches[ri]);
+                  if (rv > 0) rVals.push(rv);
+                }
+                if (rVals.length > 0) {
+                  rVals.sort(function(a, b) { return a - b; });
+                  price = String(rVals[0]);
+                }
+              }
+            } catch(_) {}
+          }
+
+          // Tier 4: Scoped PDP price elements ONLY (do NOT fall back to <main> or <body>)
+          if (!price) {
+            try {
+              var specificScope = document.querySelector('[data-testid="product-price"]') ||
+                                  document.querySelector('[class*="ProductPrice"]') ||
+                                  document.querySelector('.product-item-price');
+              if (specificScope) {
+                var sFound = extractHmPricesFromNode(specificScope);
+                if (sFound.length > 0) {
+                  sFound.sort(function(a, b) { return a - b; });
+                  price = String(sFound[0]);
+                }
+              }
+            } catch(_) {}
+          }
+
+          // JSON-LD fallback (Title, Price, Image, Color)
+          var ldColor = '';
+          try {
+            var scripts = document.querySelectorAll('script[type="application/ld+json"]');
+            var ldPrices = [];
+            for (var i = 0; i < scripts.length; i++) {
+              try {
+                var data = JSON.parse(scripts[i].innerText || '{}');
+                var items = Array.isArray(data['@graph']) ? data['@graph'] : (Array.isArray(data) ? data : [data]);
+                for (var j = 0; j < items.length; j++) {
+                  var item = items[j];
+                  if (item && (item['@type'] === 'Product' || (item.offers && item.name))) {
+                    if (!product.title && item.name) product.title = String(item.name).trim();
+                    if (!ldColor && item.color) ldColor = String(item.color).trim();
+                    if (!product.image && item.image) {
+                      product.image = Array.isArray(item.image) ? item.image[0] : item.image;
+                    }
+                    if (!price && item.offers) {
+                      var offers = Array.isArray(item.offers) ? item.offers : [item.offers];
+                      for (var oi = 0; oi < offers.length; oi++) {
+                        if (!offers[oi]) continue;
+                        var p = offers[oi].lowPrice || offers[oi].price || offers[oi].highPrice;
+                        var pv = parseHmPrice(p);
+                        if (pv > 0) ldPrices.push(pv);
+                      }
+                    }
+                  }
+                }
+              } catch(_) {}
+            }
+            if (!price && ldPrices.length > 0) {
+              ldPrices.sort(function(a, b) { return a - b; });
+              price = String(ldPrices[0]);
+            }
+          } catch(_) {}
+
+          if (!price) {
             var ogPrice = document.querySelector('meta[property="product:price:amount"]') ||
                           document.querySelector('meta[property="og:price:amount"]');
             if (ogPrice && ogPrice.content) {
-              product.price = ogPrice.content.replace(/[^0-9]/g, "");
+              var ogVal = parseHmPrice(ogPrice.content);
+              if (ogVal > 0) price = String(ogVal);
             }
           }
-          if (!product.price) {
-            var priceEl = document.querySelector(".price-box .special-price .price") ||
-                          document.querySelector(".price-box .price") ||
-                          document.querySelector(".product-info-price .price") ||
-                          document.querySelector("[data-price-type=\"finalPrice\"] .price") ||
-                          document.querySelector(".final-price .price");
-            if (priceEl) {
-              var m = priceEl.innerText.match(/(?:₹|Rs\.?|INR)\s*([0-9,]+)/i) || priceEl.innerText.match(/([0-9,]{3,})/);
-              if (m) product.price = m[1].replace(/[^0-9]/g, "");
-            }
-          }
-          if (!product.price) {
-            var els = document.querySelectorAll("span, div, p, strong, h1, h2, h3");
-            var maxFontSize = 0;
-            for (var i = 0; i < Math.min(els.length, 300); i++) {
-              var text = els[i].innerText ? els[i].innerText.trim() : "";
-              var m = text.match(/(?:₹|Rs\.?|INR)\s*([0-9,]+)/i);
-              if (m) {
-                var style = window.getComputedStyle(els[i]);
-                if (style.textDecoration && style.textDecoration.includes("line-through")) continue;
-                var cls = (els[i].className || "") + " " + (els[i].parentElement ? els[i].parentElement.className || "" : "");
-                if (cls.toLowerCase().includes("old-price") || cls.toLowerCase().includes("mrp") || cls.toLowerCase().includes("strike")) continue;
-                var fSize = parseInt(style.fontSize, 10) || 0;
-                if (fSize > maxFontSize && fSize > 0) {
-                  maxFontSize = fSize;
-                  product.price = m[1].replace(/[^0-9]/g, "");
-                }
-              }
-            }
-          }
+          product.price = price;
 
-          // 4. VARIANTS (Size & Colour) — Magento swatch pattern
+          // 3. VARIANTS (Colour & Size)
           var variants = [];
-          var colorVal = "";
-          var sizeVal = "";
+          var colorVal = '';
+          var sizeVal = '';
 
-          // Selected colour swatch
-          var activeColorSwatch = document.querySelector(".swatch-option.color.selected, .swatch-option.color.active, .swatch-opt [option-selected]");
-          if (activeColorSwatch) {
-            colorVal = activeColorSwatch.getAttribute("aria-label") ||
-                       activeColorSwatch.getAttribute("option-label") ||
-                       activeColorSwatch.getAttribute("title") ||
-                       activeColorSwatch.innerText.trim();
+          var activeColorEl = document.querySelector('[data-testid="color-selector"] [aria-checked="true"], [data-testid="color-selector"] [aria-current="true"], [class*="ColorSelector"] [aria-checked="true"], [class*="ColorSelector"] [aria-current="true"], .product-colors .active');
+          if (activeColorEl) {
+            colorVal = activeColorEl.getAttribute('aria-label') ||
+                       activeColorEl.getAttribute('title') ||
+                       activeColorEl.getAttribute('data-color') ||
+                       (activeColorEl.querySelector('img') ? activeColorEl.querySelector('img').alt : '') ||
+                       activeColorEl.innerText.trim();
           }
           if (!colorVal) {
-            var colorLabel = document.querySelector(".swatch-attribute[attribute-code=\"color\"] .swatch-attribute-selected-option, .swatch-attribute[attribute-code=\"colour\"] .swatch-attribute-selected-option");
+            var colorLabel = document.querySelector('[data-testid="color-name"], [class*="colorName"], .product-input-label');
             if (colorLabel) colorVal = colorLabel.innerText.trim();
           }
+          if (!colorVal && ldColor) colorVal = ldColor;
 
-          // Selected size swatch
-          var activeSizeSwatch = document.querySelector(".swatch-option.text.selected, .swatch-option.text.active");
-          if (activeSizeSwatch) sizeVal = activeSizeSwatch.innerText.trim();
-          if (!sizeVal) {
-            var sizeLabel = document.querySelector(".swatch-attribute[attribute-code=\"size\"] .swatch-attribute-selected-option");
-            if (sizeLabel) sizeVal = sizeLabel.innerText.trim();
+          var activeSizeEl = document.querySelector('#picker-size [aria-checked="true"], #picker-size [aria-selected="true"], #picker-size .active, [data-testid="size-selector"] [aria-checked="true"], [data-testid="size-selector"] [aria-selected="true"], [class*="SizeSelector"] [aria-checked="true"], [class*="SizeSelector"] [class*="selected"]');
+          if (activeSizeEl) {
+            sizeVal = (activeSizeEl.innerText || activeSizeEl.getAttribute('aria-label') || '').trim().split('\n')[0];
           }
-          if (!sizeVal) {
-            var sizeSelect = document.querySelector("select[name=\"super_attribute[93]\"], select[name*=\"size\"]");
-            if (sizeSelect && sizeSelect.selectedIndex >= 0) {
-              var selText = sizeSelect.options[sizeSelect.selectedIndex].text.trim();
-              if (selText && !selText.toLowerCase().includes("select") && !selText.toLowerCase().includes("choose")) {
-                sizeVal = selText;
-              }
-            }
+          if (sizeVal) {
+            sizeVal = sizeVal.replace(/\s*(?:Few left|Low in stock|Notify me|Out of stock).*$/i, '').trim();
           }
 
-          if (colorVal) variants.push("Colour: " + colorVal.split("\n")[0].trim());
-          if (sizeVal) variants.push("Size: " + sizeVal.split("\n")[0].trim());
-          product.variants = variants.join(", ");
+          if (colorVal) variants.push('Colour: ' + colorVal.split('\n')[0].replace(/^(?:Colour|Color)\s*:\s*/i, '').trim());
+          if (sizeVal) variants.push('Size: ' + sizeVal);
+          product.variants = variants.join(', ');
 
-          // 5. IMAGE
+          // 4. IMAGE
           if (!product.image) {
             var ogImage = document.querySelector('meta[property="og:image"]');
-            product.image = (ogImage && ogImage.content) ? ogImage.content : "";
+            product.image = (ogImage && ogImage.content) ? ogImage.content : '';
           }
           if (!product.image) {
-            var imgEl = document.querySelector(".product.media .fotorama__active img") ||
-                        document.querySelector(".gallery-placeholder img") ||
-                        document.querySelector(".product.media img") ||
-                        document.querySelector("img[src*=\"lacoste\"]");
+            var imgEl = document.querySelector('img[src*="image.hm.com"]') ||
+                        document.querySelector('main picture img') ||
+                        document.querySelector('main img');
             if (imgEl) product.image = imgEl.src;
           }
 
           product.url = window.location.href;
-          product.brand = "Lacoste";
+          product.brand = 'H&M';
           return JSON.stringify(product);
         })();
       ''';

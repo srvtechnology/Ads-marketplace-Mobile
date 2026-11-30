@@ -27,9 +27,9 @@ class BrandWidgetHome extends StatelessWidget {
         'url': 'https://www.zara.com/in/',
       },
       {
-        'name': 'Lacoste',
-        'image': 'assets/brands_logo/lacoste-seeklogo.png',
-        'url': 'https://www.lacoste.in/',
+        'name': 'H&M',
+        'image': 'assets/brands_logo/hm.png',
+        'url': 'https://www2.hm.com/en_in/index.html',
       },
       {
         'name': 'Amazon',
