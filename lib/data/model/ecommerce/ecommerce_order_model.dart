@@ -2,6 +2,9 @@ import 'package:eClassify/data/model/ecommerce/ecommerce_product_model.dart';
 
 class EcommerceOrderPaymentDetailModel {
   final double itemsSubtotal;
+  final String? couponCode;
+  final double couponDiscount;
+  final double totalBeforeDiscount;
   final double totalServiceCharge;
   final double totalDeliveryCharge;
   final double totalShipmentCharge;
@@ -10,6 +13,9 @@ class EcommerceOrderPaymentDetailModel {
 
   EcommerceOrderPaymentDetailModel({
     required this.itemsSubtotal,
+    this.couponCode,
+    this.couponDiscount = 0.0,
+    this.totalBeforeDiscount = 0.0,
     required this.totalServiceCharge,
     required this.totalDeliveryCharge,
     required this.totalShipmentCharge,
@@ -18,13 +24,31 @@ class EcommerceOrderPaymentDetailModel {
   });
 
   factory EcommerceOrderPaymentDetailModel.fromJson(Map<String, dynamic> json) {
+    final double itemsSub = double.tryParse(json['items_subtotal']?.toString() ?? '0') ?? 0.0;
+    final double discount = double.tryParse(json['coupon_discount']?.toString() ?? '0') ?? 0.0;
+    final double service = double.tryParse(json['total_service_charge']?.toString() ?? '0') ?? 0.0;
+    final double delivery = double.tryParse(json['total_delivery_charge']?.toString() ?? '0') ?? 0.0;
+    final double shipment = double.tryParse(json['total_shipment_charge']?.toString() ?? '0') ?? 0.0;
+    final double gst = double.tryParse(json['total_gst_amount']?.toString() ?? '0') ?? 0.0;
+    final double grand = double.tryParse(json['grand_total']?.toString() ?? '0') ?? 0.0;
+    final double beforeDiscount = double.tryParse(
+          (json['total_before_discount'] ??
+                  json['grand_total_before_discount'] ??
+                  (itemsSub + service + delivery + shipment + gst))
+              .toString(),
+        ) ??
+        (grand + discount);
+
     return EcommerceOrderPaymentDetailModel(
-      itemsSubtotal: double.tryParse(json['items_subtotal']?.toString() ?? '0') ?? 0.0,
-      totalServiceCharge: double.tryParse(json['total_service_charge']?.toString() ?? '0') ?? 0.0,
-      totalDeliveryCharge: double.tryParse(json['total_delivery_charge']?.toString() ?? '0') ?? 0.0,
-      totalShipmentCharge: double.tryParse(json['total_shipment_charge']?.toString() ?? '0') ?? 0.0,
-      totalGstAmount: double.tryParse(json['total_gst_amount']?.toString() ?? '0') ?? 0.0,
-      grandTotal: double.tryParse(json['grand_total']?.toString() ?? '0') ?? 0.0,
+      itemsSubtotal: itemsSub,
+      couponCode: json['coupon_code']?.toString(),
+      couponDiscount: discount,
+      totalBeforeDiscount: beforeDiscount,
+      totalServiceCharge: service,
+      totalDeliveryCharge: delivery,
+      totalShipmentCharge: shipment,
+      totalGstAmount: gst,
+      grandTotal: grand,
     );
   }
 }

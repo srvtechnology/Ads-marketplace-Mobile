@@ -53,7 +53,12 @@ class BfsPaymentCubit extends Cubit<BfsPaymentState> {
         amount: amount,
         customerDetails: customerDetails,
       );
-      emit(BfsPaymentArSuccess(response));
+      if (response.success) {
+        emit(BfsPaymentArSuccess(response));
+      } else {
+        emit(BfsPaymentFailure(
+            response.message ?? "Failed to initialize payment."));
+      }
     } catch (e) {
       emit(BfsPaymentFailure(e.toString()));
     }

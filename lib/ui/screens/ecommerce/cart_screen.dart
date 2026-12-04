@@ -1,6 +1,7 @@
 import 'package:eClassify/app/routes.dart';
 import 'package:eClassify/data/cubits/ecommerce/cart_cubit.dart';
 import 'package:eClassify/data/model/ecommerce/cart_model.dart';
+import 'package:eClassify/ui/screens/ecommerce/widgets/cart_coupon_widgets.dart';
 import 'package:eClassify/ui/theme/theme.dart';
 import 'package:eClassify/utils/custom_text.dart';
 import 'package:eClassify/utils/extensions/extensions.dart';
@@ -22,6 +23,8 @@ class CartScreen extends StatefulWidget {
 }
 
 class _CartScreenState extends State<CartScreen> {
+  bool _isSummaryExpanded = false;
+
   @override
   void initState() {
     super.initState();
@@ -112,25 +115,49 @@ class _CartScreenState extends State<CartScreen> {
         return FutureBuilder<EcommerceCartItemBreakdownModel?>(
           future: context.read<CartCubit>().fetchCartItemDetails(item.id),
           builder: (context, snapshot) {
+            final isWaiting =
+                snapshot.connectionState == ConnectionState.waiting;
             final breakdown = snapshot.data;
 
-            double itemPrice = breakdown?.itemTotal ?? (item.price > 0 ? item.price : 349.0);
-            double serviceCharges = breakdown?.serviceCharges ?? 100.0;
-            double deliveryCharges = breakdown?.deliveryCharges ?? 39.0;
-            double shipmentCharges = breakdown?.shipmentChargeTillJaigaon ?? 38.0;
-            double gstCharges = breakdown?.gst5Percent ?? (itemPrice * 0.05);
-            double calculatedTotal = breakdown?.totalPrice ?? (item.subtotal > 0 ? item.subtotal : (itemPrice * item.qty));
+            final double itemPrice = breakdown?.itemTotal ??
+                (item.itemSubtotal > 0
+                    ? item.itemSubtotal
+                    : item.price * item.qty);
+            final double serviceCharges =
+                breakdown?.serviceCharges ?? item.serviceCharge;
+            final double deliveryCharges =
+                breakdown?.deliveryCharges ?? item.deliveryCharge;
+            final double shipmentCharges =
+                breakdown?.shipmentChargeTillJaigaon ?? item.shipmentCharge;
+            final double gstCharges =
+                breakdown?.gst5Percent ?? item.gstAmount;
+            final double calculatedTotal = breakdown?.totalPrice ??
+                (item.subtotal > 0 ? item.subtotal : itemPrice);
 
-            String sourceUrl = breakdown?.sourceUrl ?? item.url ?? '';
-            String orderId = breakdown?.cartItemId != 0 ? breakdown?.cartItemId.toString() ?? item.id.toString() : item.id.toString();
-            String placedOn = breakdown?.placedOn ?? item.importedDate ?? '2026-07-24';
-            String platform = breakdown?.platform ?? item.platform ?? item.product?.description ?? 'Amazon';
-            String variantsStr = (breakdown?.variants != null && breakdown!.variants!.isNotEmpty) ? breakdown.variants! : item.displayVariants;
+            final String currency = cart.displayCurrency;
+            final String sourceUrl = breakdown?.sourceUrl ?? item.url ?? '';
+            final String itemIdLabel =
+                (breakdown != null && breakdown.cartItemId != 0)
+                    ? breakdown.cartItemId.toString()
+                    : item.id.toString();
+            final String placedOn =
+                (breakdown?.placedOn.isNotEmpty == true)
+                    ? breakdown!.placedOn
+                    : (item.importedDate ?? '');
+            final String platform =
+                (breakdown?.platform.isNotEmpty == true)
+                    ? breakdown!.platform
+                    : (item.platform ?? item.product?.description ?? '');
+            final String variantsStr = (breakdown?.variants != null &&
+                    breakdown!.variants!.isNotEmpty)
+                ? breakdown.variants!
+                : item.displayVariants;
 
             return Container(
               decoration: BoxDecoration(
                 color: context.color.secondaryColor,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(24)),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
               child: SingleChildScrollView(
@@ -152,7 +179,8 @@ class _CartScreenState extends State<CartScreen> {
                           ),
                         ),
                         IconButton(
-                          icon: Icon(Icons.close, color: context.color.textDefaultColor, size: 24),
+                          icon: Icon(Icons.close,
+                              color: context.color.textDefaultColor, size: 24),
                           onPressed: () => Navigator.of(ctx).pop(),
                         ),
                       ],
@@ -165,12 +193,16 @@ class _CartScreenState extends State<CartScreen> {
                         padding: const EdgeInsets.only(bottom: 6),
                         child: Row(
                           children: [
-                            Text('Source URL: ', style: TextStyle(fontSize: 14, color: context.color.textLightColor)),
+                            Text('Source URL: ',
+                                style: TextStyle(
+                                    fontSize: 14,
+                                    color: context.color.textLightColor)),
                             InkWell(
                               onTap: () async {
                                 final Uri uri = Uri.parse(sourceUrl);
                                 if (await canLaunchUrl(uri)) {
-                                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+                                  await launchUrl(uri,
+                                      mode: LaunchMode.externalApplication);
                                 }
                               },
                               child: Text(
@@ -189,35 +221,55 @@ class _CartScreenState extends State<CartScreen> {
 
                     Row(
                       children: [
-                        Text('Order ID ', style: TextStyle(fontSize: 14, color: context.color.textLightColor)),
+                        Text('Cart Item ID ',
+                            style: TextStyle(
+                                fontSize: 14,
+                                color: context.color.textLightColor)),
                         Text(
-                          '#${orderId != "0" ? orderId : "1349373"}',
-                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: context.color.territoryColor),
+                          '#$itemIdLabel',
+                          style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                              color: context.color.territoryColor),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 4),
-
-                    Row(
-                      children: [
-                        Text('Placed on ', style: TextStyle(fontSize: 14, color: context.color.textLightColor)),
-                        Text(
-                          placedOn,
-                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: context.color.textDefaultColor),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-
-                    Row(
-                      children: [
-                        Text('Platform ', style: TextStyle(fontSize: 14, color: context.color.textLightColor)),
-                        Text(
-                          platform,
-                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: context.color.textDefaultColor),
-                        ),
-                      ],
-                    ),
+                    if (placedOn.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Text('Added on ',
+                              style: TextStyle(
+                                  fontSize: 14,
+                                  color: context.color.textLightColor)),
+                          Text(
+                            placedOn,
+                            style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                                color: context.color.textDefaultColor),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (platform.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Text('Platform ',
+                              style: TextStyle(
+                                  fontSize: 14,
+                                  color: context.color.textLightColor)),
+                          Text(
+                            platform,
+                            style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                                color: context.color.textDefaultColor),
+                          ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 16),
 
                     // Product Card Preview
@@ -226,7 +278,9 @@ class _CartScreenState extends State<CartScreen> {
                       decoration: BoxDecoration(
                         color: context.color.backgroundColor,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: context.color.borderColor.withValues(alpha: 0.5)),
+                        border: Border.all(
+                            color: context.color.borderColor
+                                .withValues(alpha: 0.5)),
                       ),
                       child: Row(
                         children: [
@@ -236,7 +290,9 @@ class _CartScreenState extends State<CartScreen> {
                               width: 60,
                               height: 60,
                               child: UiUtils.imageType(
-                                breakdown?.image ?? item.product?.imageUrl ?? '',
+                                breakdown?.image ??
+                                    item.product?.imageUrl ??
+                                    '',
                                 fit: BoxFit.cover,
                               ),
                             ),
@@ -247,7 +303,9 @@ class _CartScreenState extends State<CartScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  breakdown?.title ?? item.product?.name ?? '',
+                                  breakdown?.title ??
+                                      item.product?.name ??
+                                      '',
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -269,11 +327,13 @@ class _CartScreenState extends State<CartScreen> {
                                 const SizedBox(height: 4),
                                 Text(
                                   'Qty: ${breakdown?.quantity ?? item.qty}',
-                                  style: TextStyle(fontSize: 13, color: context.color.textLightColor),
+                                  style: TextStyle(
+                                      fontSize: 13,
+                                      color: context.color.textLightColor),
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  '${cart.currency}${calculatedTotal.toStringAsFixed(2)}',
+                                  '$currency${calculatedTotal.toStringAsFixed(2)}',
                                   style: TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.bold,
@@ -299,44 +359,63 @@ class _CartScreenState extends State<CartScreen> {
                     ),
                     const SizedBox(height: 12),
 
-                    _buildPaymentRow('Item Total', '${cart.currency}${itemPrice.toStringAsFixed(2)}', context),
-                    _buildPaymentRow('Service Charges', '${cart.currency}${serviceCharges.toStringAsFixed(2)}', context),
-                    _buildPaymentRow('Delivery Charges', '${cart.currency}${deliveryCharges.toStringAsFixed(2)}', context),
-                    _buildPaymentRow('Shipment Charge till Jaigaon', '${cart.currency}${shipmentCharges.toStringAsFixed(2)}', context),
-                    _buildPaymentRow('5% GST (including DDP)', '${cart.currency}${gstCharges.toStringAsFixed(2)}', context),
+                    if (isWaiting)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 20),
+                        child: Center(child: UiUtils.progress()),
+                      )
+                    else ...[
+                      _buildPaymentRow('Item Total',
+                          '$currency${itemPrice.toStringAsFixed(2)}', context),
+                      _buildPaymentRow(
+                          'Service Charges',
+                          '$currency${serviceCharges.toStringAsFixed(2)}',
+                          context),
+                      _buildPaymentRow(
+                          'Delivery Charges',
+                          '$currency${deliveryCharges.toStringAsFixed(2)}',
+                          context),
+                      _buildPaymentRow(
+                          'Shipment Charge till Jaigaon',
+                          '$currency${shipmentCharges.toStringAsFixed(2)}',
+                          context),
+                      _buildPaymentRow(
+                          '5% GST (including DDP)',
+                          '$currency${gstCharges.toStringAsFixed(2)}',
+                          context),
+                      const SizedBox(height: 24),
+                      const Divider(),
+                      const SizedBox(height: 12),
 
-                    const SizedBox(height: 24),
-                    const Divider(),
-                    const SizedBox(height: 12),
-
-                    // Bottom total price row
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Total Price',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: context.color.textDefaultColor,
+                      // Bottom total price row
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Total Price',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: context.color.textDefaultColor,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${cart.currency}${calculatedTotal.toStringAsFixed(2)}',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                color: context.color.territoryColor,
+                              const SizedBox(height: 2),
+                              Text(
+                                '$currency${calculatedTotal.toStringAsFixed(2)}',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: context.color.territoryColor,
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 16),
                   ],
                 ),
@@ -385,7 +464,15 @@ class _CartScreenState extends State<CartScreen> {
       body: BlocConsumer<CartCubit, CartState>(
         listener: (context, state) {
           if (state is CartFailure) {
-            HelperUtils.showSnackBarMessage(context, state.errorMessage, type: MessageType.error);
+            HelperUtils.showSnackBarMessage(context, state.errorMessage,
+                type: MessageType.error);
+          } else if (state is CartSuccess &&
+              state.noticeMessage != null &&
+              state.noticeMessage!.isNotEmpty &&
+              (ModalRoute.of(context)?.isCurrent ?? true)) {
+            HelperUtils.showSnackBarMessage(context, state.noticeMessage!,
+                type: MessageType.warning);
+            context.read<CartCubit>().clearNotice();
           }
         },
         builder: (context, state) {
@@ -482,172 +569,223 @@ class _CartScreenState extends State<CartScreen> {
                   ),
                 ),
 
-                // Cart List
+                // Cart List + Coupon Section
                 Expanded(
-                  child: ListView.separated(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    itemCount: cart.items.length,
-                    separatorBuilder: (context, index) => const SizedBox(height: 12),
-                    itemBuilder: (context, index) {
-                      final item = cart.items[index];
-                      final double itemPrice = item.subtotal > 0 ? item.subtotal : (item.price * item.qty);
+                  child: RefreshIndicator(
+                    onRefresh: () => context.read<CartCubit>().fetchCart(isSilent: true),
+                    child: ListView.separated(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      itemCount: cart.items.length + 1,
+                      separatorBuilder: (context, index) => const SizedBox(height: 12),
+                      itemBuilder: (context, index) {
+                        if (index == cart.items.length) {
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 4, bottom: 12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                CartCouponSection(cart: cart),
+                                if (cart.summary != null) ...[
+                                  const SizedBox(height: 12),
+                                  Container(
+                                    padding: const EdgeInsets.all(14),
+                                    decoration: BoxDecoration(
+                                      color: context.color.secondaryColor,
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: context.color.borderColor
+                                            .withValues(alpha: 0.6),
+                                      ),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Cart Summary',
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.bold,
+                                            color:
+                                                context.color.textDefaultColor,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        CartPriceSummaryRows(
+                                          summary: cart.summary!,
+                                          currency: cart.displayCurrency,
+                                          showGrandTotal: true,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          );
+                        }
+                        final item = cart.items[index];
+                        final double itemPrice = item.subtotal > 0 ? item.subtotal : (item.price * item.qty);
 
-                      return GestureDetector(
-                        onTap: () => _showProductDetailsBottomSheet(context, item, cart),
-                        child: Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: context.color.secondaryColor,
-                            borderRadius: BorderRadius.circular(16),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.04),
-                                blurRadius: 8,
-                                offset: const Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            children: [
-                              // Selection Checkbox
-                              Checkbox(
-                                value: item.isSelected,
-                                onChanged: (val) => _onItemSelectionToggled(cart, item),
-                                activeColor: context.color.territoryColor,
-                                checkColor: Colors.white,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-                                side: BorderSide(
-                                  color: context.color.textLightColor.withValues(alpha: 0.5),
-                                  width: 1.5,
+                        return GestureDetector(
+                          onTap: () => _showProductDetailsBottomSheet(context, item, cart),
+                          child: Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: context.color.secondaryColor,
+                              borderRadius: BorderRadius.circular(16),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.04),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 2),
                                 ),
-                                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                visualDensity: VisualDensity.compact,
-                              ),
-                              const SizedBox(width: 4),
+                              ],
+                            ),
+                            child: Row(
+                              children: [
+                                // Selection Checkbox
+                                Checkbox(
+                                  value: item.isSelected,
+                                  onChanged: (val) => _onItemSelectionToggled(cart, item),
+                                  activeColor: context.color.territoryColor,
+                                  checkColor: Colors.white,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                                  side: BorderSide(
+                                    color: context.color.textLightColor.withValues(alpha: 0.5),
+                                    width: 1.5,
+                                  ),
+                                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                const SizedBox(width: 4),
 
-                              // Item Thumbnail
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(12),
-                                child: SizedBox(
-                                  width: 70,
-                                  height: 70,
-                                  child: UiUtils.imageType(
-                                    item.product?.imageUrl ?? '',
-                                    fit: BoxFit.cover,
+                                // Item Thumbnail
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: SizedBox(
+                                    width: 70,
+                                    height: 70,
+                                    child: UiUtils.imageType(
+                                      item.product?.imageUrl ?? '',
+                                      fit: BoxFit.cover,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 12),
+                                const SizedBox(width: 12),
 
-                              // Title, Order ID, Price
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Order ID #${item.id != 0 ? item.id : "1349373"}',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: context.color.textLightColor,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      item.product?.name ?? 'Unknown Product',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.bold,
-                                        color: context.color.textDefaultColor,
-                                      ),
-                                    ),
-                                    if (item.displayVariants.isNotEmpty) ...[
-                                      const SizedBox(height: 2),
+                                // Title, Item ID, Price
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
                                       Text(
-                                        item.displayVariants,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
+                                        item.platform != null && item.platform!.isNotEmpty
+                                            ? '${item.platform} • #${item.id}'
+                                            : 'Item #${item.id}',
                                         style: TextStyle(
                                           fontSize: 12,
                                           color: context.color.textLightColor,
                                         ),
                                       ),
-                                    ],
-                                    const SizedBox(height: 2),
-                                    FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      alignment: Alignment.centerLeft,
-                                      child: Text(
-                                        '${cart.currency}${itemPrice.toStringAsFixed(2)}',
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        item.product?.name ?? 'Unknown Product',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.bold,
-                                          color: context.color.territoryColor,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-
-                              // Quantity Controls (- 1 +)
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: context.color.territoryColor,
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: Row(
-                                  children: [
-                                    InkWell(
-                                      onTap: () => _onDecrementQuantity(item),
-                                      child: Container(
-                                        padding: const EdgeInsets.all(4),
-                                        decoration: const BoxDecoration(
-                                          color: Colors.white24,
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: Icon(Icons.remove, size: 14, color: context.color.buttonColor),
-                                      ),
-                                    ),
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                                      child: Text(
-                                        '${item.qty}',
-                                        style: TextStyle(
-                                          color: context.color.buttonColor,
-                                          fontWeight: FontWeight.bold,
                                           fontSize: 14,
+                                          fontWeight: FontWeight.bold,
+                                          color: context.color.textDefaultColor,
                                         ),
                                       ),
-                                    ),
-                                    InkWell(
-                                      onTap: () {
-                                        context.read<CartCubit>().updateCartItem(item.id, item.qty + 1);
-                                      },
-                                      child: Container(
-                                        padding: const EdgeInsets.all(4),
-                                        decoration: const BoxDecoration(
-                                          color: Colors.white24,
-                                          shape: BoxShape.circle,
+                                      if (item.displayVariants.isNotEmpty) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          item.displayVariants,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: context.color.textLightColor,
+                                          ),
                                         ),
-                                        child: Icon(Icons.add, size: 14, color: context.color.buttonColor),
+                                      ],
+                                      const SizedBox(height: 2),
+                                      FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(
+                                          '${cart.displayCurrency}${itemPrice.toStringAsFixed(2)}',
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.bold,
+                                            color: context.color.territoryColor,
+                                          ),
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 8),
+
+                                // Quantity Controls (- 1 +)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: context.color.territoryColor,
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      InkWell(
+                                        onTap: () => _onDecrementQuantity(item),
+                                        child: Container(
+                                          padding: const EdgeInsets.all(4),
+                                          decoration: const BoxDecoration(
+                                            color: Colors.white24,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: Icon(Icons.remove, size: 14, color: context.color.buttonColor),
+                                        ),
+                                      ),
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                                        child: Text(
+                                          '${item.qty}',
+                                          style: TextStyle(
+                                            color: context.color.buttonColor,
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 14,
+                                          ),
+                                        ),
+                                      ),
+                                      InkWell(
+                                        onTap: () {
+                                          context.read<CartCubit>().updateCartItem(item.id, item.qty + 1);
+                                        },
+                                        child: Container(
+                                          padding: const EdgeInsets.all(4),
+                                          decoration: const BoxDecoration(
+                                            color: Colors.white24,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: Icon(Icons.add, size: 14, color: context.color.buttonColor),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
                 ),
 
-                // Bottom Grand Total Bar
+                // Bottom Grand Total Bar with Expandable Price Summary
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
@@ -661,64 +799,122 @@ class _CartScreenState extends State<CartScreen> {
                     ],
                   ),
                   child: SafeArea(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'Grand Total',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: context.color.textLightColor,
+                        if (_isSummaryExpanded && cart.summary != null) ...[
+                          CartPriceSummaryRows(
+                            summary: cart.summary!,
+                            currency: cart.displayCurrency,
+                          ),
+                          const Divider(height: 16),
+                        ],
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: InkWell(
+                                onTap: cart.summary == null
+                                    ? null
+                                    : () {
+                                        setState(() {
+                                          _isSummaryExpanded = !_isSummaryExpanded;
+                                        });
+                                      },
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          (cart.summary != null && cart.summary!.couponDiscount > 0)
+                                              ? 'Payable Total'
+                                              : 'Grand Total',
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            color: context.color.textLightColor,
+                                          ),
+                                        ),
+                                        if (cart.summary != null) ...[
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            _isSummaryExpanded
+                                                ? '(Hide details)'
+                                                : '(Details)',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                              color:
+                                                  context.color.territoryColor,
+                                            ),
+                                          ),
+                                          Icon(
+                                            _isSummaryExpanded
+                                                ? Icons.keyboard_arrow_down
+                                                : Icons.keyboard_arrow_up,
+                                            size: 18,
+                                            color: context.color.territoryColor,
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                    const SizedBox(height: 2),
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        '${cart.displayCurrency}${cart.grandTotal.toStringAsFixed(2)}',
+                                        style: TextStyle(
+                                          fontSize: 20,
+                                          fontWeight: FontWeight.bold,
+                                          color: context.color.territoryColor,
+                                        ),
+                                      ),
+                                    ),
+                                    if (cart.summary != null && cart.summary!.couponDiscount > 0)
+                                      Text(
+                                        'Includes ${cart.displayCurrency}${cart.summary!.couponDiscount.toStringAsFixed(2)} gift card savings',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: Colors.green.shade700,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ),
-                              const SizedBox(height: 2),
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  '${cart.currency}${cart.grandTotal.toStringAsFixed(2)}',
-                                  style: TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.bold,
-                                    color: context.color.territoryColor,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: context.color.territoryColor,
-                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            elevation: 0,
-                          ),
-                          onPressed: () {
-                            if (!cart.hasSelectedItems) {
-                              HelperUtils.showSnackBarMessage(
-                                context,
-                                'No items selected for checkout. Please select at least one item.',
-                                type: MessageType.warning,
-                              );
-                              return;
-                            }
-                            Navigator.pushNamed(context, Routes.ecommerceCheckout);
-                          },
-                          child: Text(
-                            'Proceed to Checkout',
-                            style: TextStyle(
-                              color: context.color.buttonColor,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 15,
                             ),
-                          ),
+                            const SizedBox(width: 12),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: context.color.territoryColor,
+                                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                elevation: 0,
+                              ),
+                              onPressed: () {
+                                if (!cart.hasSelectedItems) {
+                                  HelperUtils.showSnackBarMessage(
+                                    context,
+                                    'No items selected for checkout. Please select at least one item.',
+                                    type: MessageType.warning,
+                                  );
+                                  return;
+                                }
+                                Navigator.pushNamed(context, Routes.ecommerceCheckout);
+                              },
+                              child: Text(
+                                'Proceed to Checkout',
+                                style: TextStyle(
+                                  color: context.color.buttonColor,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),

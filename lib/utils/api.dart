@@ -39,7 +39,7 @@ class Api {
           "Content-Language": HiveUtils.getLanguage()['code'] ?? ""
         };
       } else {
-        return {};
+        return {"Accept": "application/json"};
       }
     } else {
       String? jwtToken = HiveUtils.getJWT();
@@ -148,6 +148,10 @@ class Api {
   static String cartAddApi = "cart/add";
   static String cartApi = "cart";
   static String cartUpdateSelectionApi = "cart/update-selection";
+  static String cartItemsApi = "cart/items";
+  static String cartApplyCouponApi = "cart/apply-coupon";
+  static String cartRemoveCouponApi = "cart/remove-coupon";
+  static String getCouponCodesApi = "get-coupon-codes";
   static String checkoutApi = "checkout";
   static String ordersApi = "orders";
 
@@ -283,6 +287,33 @@ class Api {
   static String paymentTransectionId = "payment_transection_id";
   static String paymentReceipt = "payment_receipt";
 
+  static String _extractDioErrorMessage(DioException e) {
+    if (e.error is SocketException) {
+      return "no-internet";
+    }
+    if (e.response?.statusCode == 401) {
+      return "Please login to perform this action";
+    }
+    final data = e.response?.data;
+    if (data is Map) {
+      if (data['errors'] is Map && (data['errors'] as Map).isNotEmpty) {
+        final firstVal = (data['errors'] as Map).values.first;
+        if (firstVal is List && firstVal.isNotEmpty) {
+          return firstVal.first.toString();
+        } else if (firstVal != null && firstVal.toString().trim().isNotEmpty) {
+          return firstVal.toString();
+        }
+      }
+      if (data['message'] != null) {
+        final msg = data['message'].toString().trim();
+        if (msg.isNotEmpty) {
+          return msg;
+        }
+      }
+    }
+    return "Something went wrong with error ${e.response?.statusCode}";
+  }
+
   static Future<Map<String, dynamic>> post({
     required String url,
     dynamic parameter,
@@ -343,11 +374,11 @@ class Api {
 
       var resp = response.data;
 
-      if (resp['error'] ?? false) {
+      if (resp is Map && resp['error'] == true) {
         throw ApiException(resp['message'].toString());
       }
 
-      return Map.from(resp);
+      return resp is Map ? Map<String, dynamic>.from(resp) : <String, dynamic>{};
     } on DioException catch (e) {
       if (e.response?.statusCode == 401) {
         userExpired();
@@ -357,13 +388,7 @@ class Api {
         throw "server-not-available";
       }
 
-      throw ApiException(
-        e.error is SocketException
-            ? "no-internet"
-            : e.response?.statusCode == 401 
-                ? "Please login to perform this action" 
-                : "Something went wrong with error ${e.response?.statusCode}",
-      );
+      throw ApiException(_extractDioErrorMessage(e));
     } on ApiException catch (e) {
       throw ApiException(e.errorMessage);
     } catch (e) {
@@ -431,11 +456,7 @@ class Api {
         throw "server-not-available";
       }
 
-      throw ApiException(e.error is SocketException
-          ? "no-internet"
-          : e.response?.statusCode == 401 
-              ? "Please login to perform this action" 
-              : "Something went wrong with error ${e.response?.statusCode}");
+      throw ApiException(_extractDioErrorMessage(e));
     } on ApiException catch (e) {
       throw ApiException(e.errorMessage);
     } catch (e, st) {
@@ -478,13 +499,7 @@ class Api {
         throw "server-not-available";
       }
 
-      throw ApiException(
-        e.error is SocketException
-            ? "no-internet"
-            : e.response?.statusCode == 401
-                ? "Please login to perform this action"
-                : "Something went wrong with error ${e.response?.statusCode}",
-      );
+      throw ApiException(_extractDioErrorMessage(e));
     } on ApiException catch (e) {
       throw ApiException(e.errorMessage);
     } catch (e) {
@@ -509,10 +524,12 @@ class Api {
           queryParameters: queryParameters,
           options: Options(headers: headers()));
 
-      if (response.data['error'] == true) {
+      if (response.data is Map && response.data['error'] == true) {
         throw ApiException(response.data['message'].toString());
       }
-      return Map.from(response.data);
+      return response.data is Map
+          ? Map<String, dynamic>.from(response.data)
+          : <String, dynamic>{};
     } on DioException catch (e) {
       if (e.response?.statusCode == 401) {
         userExpired();
@@ -521,11 +538,7 @@ class Api {
         throw "server-not-available";
       }
 
-      throw ApiException(e.error is SocketException
-          ? "no-internet"
-          : e.response?.statusCode == 401 
-              ? "Please login to perform this action" 
-              : "Something went wrong with error ${e.response?.statusCode}");
+      throw ApiException(_extractDioErrorMessage(e));
     } on ApiException catch (e) {
       throw ApiException(e.errorMessage);
     } catch (e, st) {

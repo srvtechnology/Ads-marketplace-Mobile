@@ -54,6 +54,7 @@ class BfsPaymentScreen extends StatefulWidget {
 class _BfsPaymentScreenState extends State<BfsPaymentScreen> {
   int _currentStep = 0; // 0: Loading/AR, 1: Bank Selection, 2: OTP, 3: Success
   BfsArResponse? _arResponse;
+  BfsDrResponse? _drResponse;
   String? _selectedBankId;
   final TextEditingController _accountController = TextEditingController();
   final TextEditingController _otpController = TextEditingController();
@@ -83,33 +84,62 @@ class _BfsPaymentScreenState extends State<BfsPaymentScreen> {
     });
   }
 
+  void _finishSuccessFlow(BuildContext context) {
+    if (widget.paymentType == BfsPaymentType.cartCheckout) {
+      context.read<CartCubit>().fetchCart(isSilent: true);
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        Routes.ecommerceOrderList,
+        (route) => route.isFirst,
+      );
+    } else {
+      Navigator.pop(context, true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (context) => BfsPaymentCubit(BfsPaymentRepository())
-        ..initiatePayment(
-          paymentType: widget.paymentType,
-          itemId: widget.itemId,
-          offerId: widget.offerId,
-          email: widget.customerDetails?['email'] ?? HiveUtils.getUserDetails().email ?? "customer@gmail.com",
-          amount: widget.price,
-          customerDetails: widget.customerDetails,
-        ),
-      child: Scaffold(
-        appBar: AppBar(
-          title: CustomText("Secure Payment",
-              color: context.color.textDefaultColor),
-          backgroundColor: context.color.backgroundColor,
-          elevation: 0,
-          leading: IconButton(
-            icon: Icon(Icons.arrow_back, color: context.color.textDefaultColor),
-            onPressed: () => Navigator.pop(context),
+    return PopScope(
+      canPop: _currentStep != 3,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && _currentStep == 3) {
+          _finishSuccessFlow(context);
+        }
+      },
+      child: BlocProvider(
+        create: (context) => BfsPaymentCubit(BfsPaymentRepository())
+          ..initiatePayment(
+            paymentType: widget.paymentType,
+            itemId: widget.itemId,
+            offerId: widget.offerId,
+            email: widget.customerDetails?['email'] ?? HiveUtils.getUserDetails().email ?? "customer@gmail.com",
+            amount: widget.price,
+            customerDetails: widget.customerDetails,
           ),
-        ),
+        child: Scaffold(
+          appBar: AppBar(
+            title: CustomText("Secure Payment",
+                color: context.color.textDefaultColor),
+            backgroundColor: context.color.backgroundColor,
+            elevation: 0,
+            leading: IconButton(
+              icon: Icon(Icons.arrow_back, color: context.color.textDefaultColor),
+              onPressed: () {
+                if (_currentStep == 3) {
+                  _finishSuccessFlow(context);
+                } else {
+                  Navigator.pop(context);
+                }
+              },
+            ),
+          ),
         backgroundColor: context.color.backgroundColor,
         body: BlocConsumer<BfsPaymentCubit, BfsPaymentState>(
           listener: (context, state) {
             if (state is BfsPaymentFailure) {
+              if (widget.paymentType == BfsPaymentType.cartCheckout) {
+                context.read<CartCubit>().fetchCart(isSilent: true);
+              }
               HelperUtils.showSnackBarMessage(context, state.errorMessage,
                   type: MessageType.error);
             } else if (state is BfsPaymentArSuccess) {
@@ -131,7 +161,11 @@ class _BfsPaymentScreenState extends State<BfsPaymentScreen> {
             } else if (state is BfsPaymentDrSuccess) {
               if (state.response.errorType == BfsErrorType.success) {
                 _otpTimer?.cancel();
+                if (widget.paymentType == BfsPaymentType.cartCheckout) {
+                  context.read<CartCubit>().fetchCart(isSilent: true);
+                }
                 setState(() {
+                  _drResponse = state.response;
                   _currentStep = 3;
                 });
               } else {
@@ -149,8 +183,10 @@ class _BfsPaymentScreenState extends State<BfsPaymentScreen> {
                     break;
                   case BfsErrorType.unknown:
                   default:
-                    errorMsg =
-                        "Unknown error occurred. Code: ${state.response.status}";
+                    errorMsg = (state.response.responseDesc != null &&
+                            state.response.responseDesc!.isNotEmpty)
+                        ? state.response.responseDesc!
+                        : "Unknown error occurred. Code: ${state.response.status}";
                     break;
                 }
 
@@ -215,6 +251,7 @@ class _BfsPaymentScreenState extends State<BfsPaymentScreen> {
           },
         ),
       ),
+    ),
     );
   }
 
@@ -370,6 +407,8 @@ class _BfsPaymentScreenState extends State<BfsPaymentScreen> {
   }
 
   Widget _buildSuccessStep(BuildContext context) {
+    final String? orderNo =
+        _drResponse?.createdOrderNo ?? _arResponse?.orderNo;
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
       child: Padding(
@@ -383,21 +422,18 @@ class _BfsPaymentScreenState extends State<BfsPaymentScreen> {
                 fontSize: 24, fontWeight: FontWeight.bold),
             const SizedBox(height: 10),
             CustomText("Your transaction has been completed."),
+            if (orderNo != null && orderNo.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              CustomText(
+                "Order #$orderNo",
+                fontWeight: FontWeight.w600,
+                color: context.color.territoryColor,
+              ),
+            ],
             const SizedBox(height: 60),
             UiUtils.buildButton(
               context,
-              onPressed: () {
-                if (widget.paymentType == BfsPaymentType.cartCheckout) {
-                  context.read<CartCubit>().fetchCart();
-                  Navigator.pushNamedAndRemoveUntil(
-                    context,
-                    Routes.ecommerceOrderList,
-                    (route) => route.isFirst,
-                  );
-                } else {
-                  Navigator.pop(context, true); // Return success
-                }
-              },
+              onPressed: () => _finishSuccessFlow(context),
               buttonTitle: "Continue",
             ),
             const SizedBox(height: 20),

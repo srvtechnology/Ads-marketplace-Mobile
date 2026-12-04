@@ -1,4 +1,5 @@
 import 'package:eClassify/data/model/bfs_model.dart';
+import 'package:eClassify/settings.dart';
 import 'package:eClassify/utils/api.dart';
 
 enum BfsPaymentType {
@@ -18,12 +19,15 @@ class BfsPaymentRepository {
   }) async {
     String url;
     Map<String, dynamic> params;
+    bool useBaseUrl = true;
 
     if (paymentType == BfsPaymentType.cartCheckout) {
-      url = Api.bfsCheckoutArApi;
-      params = customerDetails ?? {
-        'email': email,
-      };
+      url = '${AppSettings.ecommerceHostUrl}/api/${Api.bfsCheckoutArApi}';
+      useBaseUrl = false;
+      params = customerDetails ??
+          {
+            'email': email,
+          };
     } else if (paymentType == BfsPaymentType.featuredAd) {
       url = Api.bfsArApi;
       params = {
@@ -40,7 +44,12 @@ class BfsPaymentRepository {
       };
     }
 
-    final result = await Api.post(url: url, parameter: params, useJson: true);
+    final result = await Api.post(
+      url: url,
+      parameter: params,
+      useBaseUrl: useBaseUrl,
+      useJson: true,
+    );
     return BfsArResponse.fromJson(result);
   }
 
@@ -50,12 +59,14 @@ class BfsPaymentRepository {
     required String accountNo,
     BfsPaymentType paymentType = BfsPaymentType.featuredAd,
   }) async {
-    String url = paymentType == BfsPaymentType.cartCheckout
-        ? Api.bfsCheckoutAeApi
+    final bool isCartCheckout = paymentType == BfsPaymentType.cartCheckout;
+    final String url = isCartCheckout
+        ? '${AppSettings.ecommerceHostUrl}/api/${Api.bfsCheckoutAeApi}'
         : Api.bfsAeApi;
 
     final result = await Api.post(
       url: url,
+      useBaseUrl: !isCartCheckout,
       useJson: true,
       parameter: {
         'order_no': orderNo,
@@ -71,9 +82,10 @@ class BfsPaymentRepository {
     required String otp,
     required BfsPaymentType paymentType,
   }) async {
+    final bool isCartCheckout = paymentType == BfsPaymentType.cartCheckout;
     String url;
-    if (paymentType == BfsPaymentType.cartCheckout) {
-      url = Api.bfsCheckoutDrApi;
+    if (isCartCheckout) {
+      url = '${AppSettings.ecommerceHostUrl}/api/${Api.bfsCheckoutDrApi}';
     } else if (paymentType == BfsPaymentType.featuredAd) {
       url = Api.bfsDrApi;
     } else {
@@ -82,6 +94,7 @@ class BfsPaymentRepository {
 
     final result = await Api.post(
       url: url,
+      useBaseUrl: !isCartCheckout,
       useJson: true,
       parameter: {
         'order_no': orderNo,

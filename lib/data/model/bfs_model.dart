@@ -22,6 +22,7 @@ class BfsArResponse {
   final String orderNo;
   final double amount;
   final String currency;
+  final String? message;
   final List<BfsBank> banks;
 
   BfsArResponse({
@@ -30,6 +31,7 @@ class BfsArResponse {
     required this.orderNo,
     required this.amount,
     required this.currency,
+    this.message,
     required this.banks,
   });
 
@@ -40,6 +42,8 @@ class BfsArResponse {
     if (json['request'] != null && json['request']['bfs_txnAmount'] != null) {
       amountVal =
           double.tryParse(json['request']['bfs_txnAmount'].toString()) ?? 0.0;
+    } else if (json['amount'] != null) {
+      amountVal = double.tryParse(json['amount'].toString()) ?? 0.0;
     }
 
     var responseObj = json['response'];
@@ -47,15 +51,22 @@ class BfsArResponse {
       responseObj = {};
     }
 
+    final bool apiOk = json['success'] != false && json['error'] != true;
+    final List<BfsBank> parsedBanks = bankList is List
+        ? bankList
+            .map((e) => BfsBank.fromJson(Map<String, dynamic>.from(e)))
+            .toList()
+        : <BfsBank>[];
+
     return BfsArResponse(
-      success: (bankList as List).isNotEmpty,
+      success: apiOk && parsedBanks.isNotEmpty,
       txnId: responseObj['bfs_bfsTxnId']?.toString() ?? '',
       orderNo: orderNo?.toString() ?? '',
       amount: amountVal,
-      currency: 'BTN',
-      banks: (bankList as List)
-          .map((e) => BfsBank.fromJson(Map<String, dynamic>.from(e)))
-          .toList(),
+      currency: json['request']?['bfs_txnCurrency']?.toString() ?? 'BTN',
+      message: json['message']?.toString() ??
+          responseObj['bfs_responseDesc']?.toString(),
+      banks: parsedBanks,
     );
   }
 }
@@ -111,6 +122,9 @@ class BfsDrResponse {
   final double amount;
   final String currency;
   final String timestamp;
+  final String? responseDesc;
+  final int? createdOrderId;
+  final String? createdOrderNo;
   final BfsErrorType errorType;
 
   BfsDrResponse({
@@ -122,6 +136,9 @@ class BfsDrResponse {
     required this.amount,
     required this.currency,
     required this.timestamp,
+    this.responseDesc,
+    this.createdOrderId,
+    this.createdOrderNo,
     required this.errorType,
   });
 
@@ -130,22 +147,43 @@ class BfsDrResponse {
     if (responseObj is! Map) {
       responseObj = {};
     }
-    var txnObj = json['transaction'] ?? {};
+    var txnObj = json['transaction'] is Map ? json['transaction'] : {};
+    var orderObj = json['order'] is Map ? json['order'] : {};
 
     bool isSuccess = false;
     bool isPending = false;
-    String status = txnObj['status'] ?? responseObj['bfs_responseDesc'] ?? '';
+    String status = txnObj['status']?.toString() ??
+        responseObj['bfs_responseDesc']?.toString() ??
+        '';
+    final String upperStatus = status.toUpperCase().trim();
+    final String debitAuthCode =
+        responseObj['bfs_debitAuthCode']?.toString().trim() ?? '';
+    String responseCode =
+        responseObj['bfs_responseCode']?.toString().trim() ?? '';
 
-    // Check success from transaction status or response code
-    if (status == 'COMPLETED' || status == 'SUCCESS' || status == 'APPROVED') {
+    final bool explicitlyFailed = upperStatus == 'FAILED' ||
+        upperStatus == 'DECLINED' ||
+        upperStatus == 'CANCELLED' ||
+        (debitAuthCode.isNotEmpty && debitAuthCode != '00') ||
+        (responseCode.isNotEmpty && responseCode != '00');
+
+    // Check success from transaction status or debit auth / response code
+    if (!explicitlyFailed &&
+        (upperStatus == 'COMPLETED' ||
+            upperStatus == 'SUCCESS' ||
+            upperStatus == 'APPROVED' ||
+            debitAuthCode == '00' ||
+            (responseCode == '00' && debitAuthCode.isEmpty))) {
       isSuccess = true;
-    } else if (responseObj['bfs_responseCode'] == '00') {
-      isSuccess = true;
-    } else if (status == 'PENDING') {
+    } else if (upperStatus == 'PENDING') {
       isPending = true;
     }
 
-    String responseCode = responseObj['bfs_responseCode'] ?? '';
+    if ((responseCode.isEmpty || responseCode == '00') &&
+        debitAuthCode.isNotEmpty &&
+        debitAuthCode != '00') {
+      responseCode = debitAuthCode;
+    }
 
     // Error Mapping
     BfsErrorType errorTypeVal = BfsErrorType.unknown;
@@ -168,18 +206,33 @@ class BfsDrResponse {
       }
     }
 
+    final int? parsedOrderId = orderObj['id'] is int
+        ? orderObj['id']
+        : int.tryParse(orderObj['id']?.toString() ?? '');
+
     return BfsDrResponse(
       success: isSuccess,
       isPending: isPending,
-      status: status?.toString() ?? '',
-      txnId: txnObj['bfs_txn_id']?.toString() ?? responseObj['bfs_bfsTxnId']?.toString() ?? '',
+      status: status,
+      txnId: txnObj['bfs_txn_id']?.toString() ??
+          responseObj['bfs_bfsTxnId']?.toString() ??
+          '',
       authNo: responseObj['bfs_debitAuthCode']?.toString() ?? '',
       amount: double.tryParse(txnObj['amount']?.toString() ??
               responseObj['bfs_txnAmount']?.toString() ??
+              orderObj['total_amount']?.toString() ??
               '0') ??
           0.0,
       currency: responseObj['bfs_txnCurrency']?.toString() ?? 'BTN',
-      timestamp: responseObj['bfs_bfsTxnTime']?.toString() ?? txnObj['created_at']?.toString() ?? '',
+      timestamp: responseObj['bfs_bfsTxnTime']?.toString() ??
+          txnObj['created_at']?.toString() ??
+          '',
+      responseDesc: responseObj['bfs_responseDesc']?.toString() ??
+          json['message']?.toString(),
+      createdOrderId: parsedOrderId,
+      createdOrderNo: orderObj['order_no']?.toString() ??
+          orderObj['order_id']?.toString() ??
+          txnObj['order_no']?.toString(),
       errorType: errorTypeVal,
     );
   }

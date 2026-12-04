@@ -55,7 +55,7 @@ class CheckoutCubit extends Cubit<CheckoutState> {
       if (remarks != null && remarks.isNotEmpty) params['remarks'] = remarks;
 
       final response = await Api.post(
-        url: '${AppSettings.ecommerceHostUrl}/api/checkout', 
+        url: '${AppSettings.ecommerceHostUrl}/api/${Api.checkoutApi}',
         useBaseUrl: false,
         useJson: true,
         parameter: params,

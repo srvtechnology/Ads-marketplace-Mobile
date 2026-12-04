@@ -3,6 +3,7 @@ import 'package:eClassify/data/cubits/ecommerce/fetch_ecommerce_orders_cubit.dar
 import 'package:eClassify/data/model/ecommerce/ecommerce_order_model.dart';
 import 'package:eClassify/ui/theme/theme.dart';
 import 'package:eClassify/utils/custom_text.dart';
+import 'package:eClassify/utils/ecommerce_order_status_helper.dart';
 import 'package:eClassify/utils/extensions/extensions.dart';
 import 'package:eClassify/utils/ui_utils.dart';
 import 'package:flutter/material.dart';
@@ -25,6 +26,28 @@ class EcommerceOrderListScreen extends StatefulWidget {
 }
 
 class _EcommerceOrderListScreenState extends State<EcommerceOrderListScreen> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (_scrollController.position.pixels >=
+        _scrollController.position.maxScrollExtent - 200) {
+      context.read<FetchEcommerceOrdersCubit>().loadMoreOrders();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -67,13 +90,21 @@ class _EcommerceOrderListScreenState extends State<EcommerceOrderListScreen> {
 
             return RefreshIndicator(
               onRefresh: () async {
-                context.read<FetchEcommerceOrdersCubit>().fetchOrders();
+                await context.read<FetchEcommerceOrdersCubit>().fetchOrders();
               },
               child: ListView.separated(
+                controller: _scrollController,
+                physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(16),
-                itemCount: state.orders.length,
+                itemCount: state.orders.length + (state.isLoadingMore ? 1 : 0),
                 separatorBuilder: (context, index) => const SizedBox(height: 12),
                 itemBuilder: (context, index) {
+                  if (index == state.orders.length) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Center(child: UiUtils.progress()),
+                    );
+                  }
                   final order = state.orders[index];
                   return _buildOrderCard(context, order);
                 },
@@ -88,6 +119,7 @@ class _EcommerceOrderListScreenState extends State<EcommerceOrderListScreen> {
   }
 
   Widget _buildOrderCard(BuildContext context, EcommerceOrderModel order) {
+    final String? effectiveStatus = order.status ?? order.deliveryStatus;
     return Container(
       decoration: BoxDecoration(
         color: context.color.secondaryColor,
@@ -104,14 +136,37 @@ class _EcommerceOrderListScreenState extends State<EcommerceOrderListScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Order #${order.orderId ?? order.id ?? ''}',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 15,
-              color: context.color.textDefaultColor,
-            ),
-            overflow: TextOverflow.ellipsis,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  'Order #${order.orderId ?? order.id ?? ''}',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                    color: context.color.textDefaultColor,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (effectiveStatus != null && effectiveStatus.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: EcommerceOrderStatusHelper.getStatusColor(context, effectiveStatus).withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    EcommerceOrderStatusHelper.getStatusText(effectiveStatus),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: EcommerceOrderStatusHelper.getStatusColor(context, effectiveStatus),
+                    ),
+                  ),
+                ),
+            ],
           ),
           const SizedBox(height: 12),
           Row(

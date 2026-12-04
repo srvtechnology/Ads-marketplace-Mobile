@@ -1204,12 +1204,24 @@ class _EcommerceOrderDetailsScreenState extends State<EcommerceOrderDetailsScree
             _buildPaymentRow('Total Delivery Charge', 'Nu. ${paymentDetail.totalDeliveryCharge.toStringAsFixed(2)}', context),
             _buildPaymentRow('Total Shipment Charge', 'Nu. ${paymentDetail.totalShipmentCharge.toStringAsFixed(2)}', context),
             _buildPaymentRow('Total GST Amount', 'Nu. ${paymentDetail.totalGstAmount.toStringAsFixed(2)}', context),
+            if (paymentDetail.couponDiscount > 0) ...[
+              _buildPaymentRow(
+                'Grand Total',
+                'Nu. ${paymentDetail.totalBeforeDiscount.toStringAsFixed(2)}',
+                context,
+              ),
+              _buildPaymentRow(
+                'Gift Card Discount${paymentDetail.couponCode != null ? " (${paymentDetail.couponCode})" : ""}',
+                '-Nu. ${paymentDetail.couponDiscount.toStringAsFixed(2)}',
+                context,
+              ),
+            ],
             const Divider(height: 20),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Grand Total',
+                  paymentDetail.couponDiscount > 0 ? 'Payable Total' : 'Grand Total',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: context.color.textDefaultColor),
                 ),
                 Text(

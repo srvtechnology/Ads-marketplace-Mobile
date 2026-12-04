@@ -1,7 +1,6 @@
 import 'package:eClassify/data/model/ecommerce/ecommerce_order_model.dart';
 import 'package:eClassify/settings.dart';
 import 'package:eClassify/utils/api.dart';
-import 'package:eClassify/utils/constant.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 abstract class FetchEcommerceOrderDetailsState {}
@@ -25,16 +24,12 @@ class FetchEcommerceOrderDetailsFailure extends FetchEcommerceOrderDetailsState 
 class FetchEcommerceOrderDetailsCubit extends Cubit<FetchEcommerceOrderDetailsState> {
   FetchEcommerceOrderDetailsCubit() : super(FetchEcommerceOrderDetailsInitial());
 
-  void fetchOrderDetails(int orderId) async {
+  void fetchOrderDetails(dynamic orderIdOrNo) async {
     try {
       emit(FetchEcommerceOrderDetailsInProgress());
 
-      final String baseUrl = Constant.isDemoModeOn
-          ? 'http://127.0.0.1:8000/api'
-          : '${AppSettings.ecommerceHostUrl}/api';
-          
       final result = await Api.get(
-        url: '$baseUrl/orders/$orderId',
+        url: '${AppSettings.ecommerceHostUrl}/api/${Api.ordersApi}/$orderIdOrNo',
         useBaseUrl: false,
       );
 
@@ -55,12 +50,8 @@ class FetchEcommerceOrderDetailsCubit extends Cubit<FetchEcommerceOrderDetailsSt
 
   Future<Map<String, dynamic>> cancelOrder(int orderId, String remarks) async {
     try {
-      final String baseUrl = Constant.isDemoModeOn
-          ? 'http://127.0.0.1:8000/api'
-          : '${AppSettings.ecommerceHostUrl}/api';
-
       final result = await Api.post(
-        url: '$baseUrl/orders/$orderId/cancel',
+        url: '${AppSettings.ecommerceHostUrl}/api/${Api.ordersApi}/$orderId/cancel',
         useBaseUrl: false,
         useJson: true,
         parameter: {

@@ -2,6 +2,7 @@ import 'package:eClassify/app/routes.dart';
 import 'package:eClassify/data/cubits/ecommerce/cart_cubit.dart';
 import 'package:eClassify/data/cubits/ecommerce/checkout_cubit.dart';
 import 'package:eClassify/data/cubits/system/user_details.dart';
+import 'package:eClassify/ui/screens/ecommerce/widgets/cart_coupon_widgets.dart';
 import 'package:eClassify/ui/theme/theme.dart';
 import 'package:eClassify/utils/extensions/extensions.dart';
 import 'package:eClassify/utils/helper_utils.dart';
@@ -42,6 +43,7 @@ class _EcommerceCheckoutScreenState extends State<EcommerceCheckoutScreen> {
   // String _paymentMode = 'COD';
   String _paymentMode = 'ONLINE';
   bool _isBillingSameAsShipping = true;
+  bool _isProgressDialogOpen = false;
 
   @override
   void initState() {
@@ -79,13 +81,23 @@ class _EcommerceCheckoutScreenState extends State<EcommerceCheckoutScreen> {
 
   void _submitCheckout() {
     if (_formKey.currentState!.validate()) {
+      final cartState = context.read<CartCubit>().state;
+      if (cartState is CartSuccess && !cartState.cart.hasSelectedItems) {
+        HelperUtils.showSnackBarMessage(
+          context,
+          'No items selected for checkout. Please select at least one item.',
+          type: MessageType.warning,
+        );
+        return;
+      }
+
       if (_paymentMode == 'ONLINE' || _paymentMode == 'BFS') {
         double grandTotal = 0.0;
-        final cartState = context.read<CartCubit>().state;
         if (cartState is CartSuccess) {
           grandTotal = cartState.cart.grandTotal;
         }
 
+        final String remarksText = _remarksController.text.trim();
         final customerDetails = {
           'name': _nameController.text.trim(),
           'country_code': _countryCodeController.text.trim(),
@@ -97,6 +109,7 @@ class _EcommerceCheckoutScreenState extends State<EcommerceCheckoutScreen> {
           'billing_address': _isBillingSameAsShipping ? _shippingAddressController.text.trim() : _billingAddressController.text.trim(),
           'billing_zipcode': _isBillingSameAsShipping ? _shippingZipcodeController.text.trim() : _billingZipcodeController.text.trim(),
           'billing_landmark': _isBillingSameAsShipping ? _shippingLandmarkController.text.trim() : _billingLandmarkController.text.trim(),
+          if (remarksText.isNotEmpty) 'remarks': remarksText,
         };
 
         Navigator.push(
@@ -137,13 +150,17 @@ class _EcommerceCheckoutScreenState extends State<EcommerceCheckoutScreen> {
       body: BlocListener<CheckoutCubit, CheckoutState>(
         listener: (context, state) async {
           if (state is CheckoutInProgress) {
+            _isProgressDialogOpen = true;
             showDialog(
               context: context,
               barrierDismissible: false,
               builder: (ctx) => Center(child: UiUtils.progress()),
             );
           } else if (state is CheckoutSuccess) {
-            Navigator.of(context, rootNavigator: true).pop(); // dismiss progress dialog
+            if (_isProgressDialogOpen) {
+              _isProgressDialogOpen = false;
+              Navigator.of(context, rootNavigator: true).pop();
+            }
             context.read<CartCubit>().fetchCart();
             HelperUtils.showSnackBarMessage(context, 'Order Placed Successfully!', type: MessageType.success);
 
@@ -154,9 +171,15 @@ class _EcommerceCheckoutScreenState extends State<EcommerceCheckoutScreen> {
               }
             }
 
-            Navigator.pushReplacementNamed(context, Routes.ecommerceOrderList);
+            if (context.mounted) {
+              Navigator.pushReplacementNamed(context, Routes.ecommerceOrderList);
+            }
           } else if (state is CheckoutFailure) {
-            Navigator.of(context, rootNavigator: true).pop(); // dismiss progress dialog
+            if (_isProgressDialogOpen) {
+              _isProgressDialogOpen = false;
+              Navigator.of(context, rootNavigator: true).pop();
+            }
+            context.read<CartCubit>().fetchCart(isSilent: true);
             HelperUtils.showSnackBarMessage(context, state.errorMessage, type: MessageType.error);
           }
         },
@@ -228,6 +251,54 @@ class _EcommerceCheckoutScreenState extends State<EcommerceCheckoutScreen> {
               const SizedBox(height: 16),
               _buildSectionTitle('Special Instructions'),
               _buildTextField('Order Remarks', _remarksController, maxLines: 2),
+
+              BlocConsumer<CartCubit, CartState>(
+                listener: (context, cartState) {
+                  if (cartState is CartSuccess &&
+                      cartState.noticeMessage != null &&
+                      cartState.noticeMessage!.isNotEmpty &&
+                      (ModalRoute.of(context)?.isCurrent ?? true)) {
+                    HelperUtils.showSnackBarMessage(
+                      context,
+                      cartState.noticeMessage!,
+                      type: MessageType.warning,
+                    );
+                    context.read<CartCubit>().clearNotice();
+                  }
+                },
+                builder: (context, cartState) {
+                  if (cartState is! CartSuccess) {
+                    return const SizedBox.shrink();
+                  }
+                  final cart = cartState.cart;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 12),
+                      _buildSectionTitle('Gift Card & Order Summary'),
+                      CartCouponSection(cart: cart),
+                      if (cart.summary != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: context.color.secondaryColor,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: context.color.borderColor.withValues(alpha: 0.6),
+                            ),
+                          ),
+                          child: CartPriceSummaryRows(
+                            summary: cart.summary!,
+                            currency: cart.displayCurrency,
+                            showGrandTotal: true,
+                          ),
+                        ),
+                      ],
+                    ],
+                  );
+                },
+              ),
 
               const SizedBox(height: 24),
               ElevatedButton(
