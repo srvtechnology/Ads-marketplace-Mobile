@@ -1226,80 +1226,207 @@ class _BrandWebViewScreenState extends State<BrandWebViewScreen> {
         (function() {
           var product = { brand: 'Myntra', url: window.location.href };
 
-          function cleanNum(val) {
-            if (!val) return 0;
-            var n = parseInt(String(val).replace(/[^0-9]/g, ''), 10);
-            return isNaN(n) ? 0 : n;
+          var styleIdMatch = (window.location.href || '').match(/\/(\d{5,12})(?:\/buy)?(?:[/?#]|$)/i);
+          var currentStyleId = styleIdMatch ? styleIdMatch[1] : null;
+
+          function parseMyntraPrice(val) {
+            if (val === undefined || val === null) return 0;
+            var s = String(val).replace(/,/g, '').replace(/[\u20b9\s]/g, '');
+            var m = s.match(/([0-9]+(?:\.[0-9]{1,2})?)/);
+            if (!m) return 0;
+            var n = parseFloat(m[1]);
+            if (!isFinite(n) || n <= 50 || n >= 500000) return 0;
+            return Math.round(n);
+          }
+
+          function isStruckOrOld(el) {
+            if (!el) return false;
+            var cur = el;
+            for (var d = 0; d < 5 && cur && cur !== document.body; d++) {
+              if (cur.tagName === 'DEL' || cur.tagName === 'S' || cur.tagName === 'STRIKE') return true;
+              var cls = (cur.className && typeof cur.className === 'string') ? cur.className.toLowerCase() : '';
+              var aria = (cur.getAttribute && cur.getAttribute('aria-label') || '').toLowerCase();
+              if (aria === 'mrp_price' || cls.includes('pdp-mrp') || cls.includes('strike') || cls.includes('line-through') || cls.includes('original')) {
+                return true;
+              }
+              try {
+                var cs = window.getComputedStyle(cur);
+                var td = (cs.textDecorationLine || cs.textDecoration || '');
+                if (td.includes('line-through')) return true;
+              } catch(_) {}
+              cur = cur.parentElement;
+            }
+            return false;
+          }
+
+          function isCouponOrOfferNode(el, stopAt) {
+            var cur = el;
+            for (var d = 0; d < 5 && cur && cur !== stopAt && cur !== document.body; d++) {
+              var txt = (cur.innerText || '').trim();
+              if (txt.length < 160 && /mega\s*deal|get\s+at|best\s*price|extra\s+[^\n]*off|coupon|bank\s+offer|myncash|savings|cashback|emi|download/i.test(txt)) {
+                return true;
+              }
+              var cls = (cur.className && typeof cur.className === 'string') ? cur.className.toLowerCase() : '';
+              if (cls.includes('coupon') || cls.includes('offer') || cls.includes('deal') || cls.includes('banner')) {
+                return true;
+              }
+              cur = cur.parentElement;
+            }
+            return false;
+          }
+
+          function isVisible(el) {
+            if (!el) return false;
+            try {
+              var r = el.getBoundingClientRect();
+              if (r.width === 0 || r.height === 0) return false;
+              var cs = window.getComputedStyle(el);
+              return cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity || '1') > 0;
+            } catch(_) { return false; }
           }
 
           var discountedPrice = null;
           var originalPrice = null;
-          var discountedCandidates = [];
 
-          // ── STRATEGY 1: Top On-Screen Banner & DOM Live Element Detection ──
+          // ── STRATEGY 1: Live DOM PDP Price Extraction ──
+          // Strictly ignores coupon/mega-deal/app-download banners (e.g. "Get at ₹1,575", "Get ₹400 in Savings").
           try {
-            // A. Top Sticky/Header Banner [aria-label="mini-product-banner"], #server-widgets_mini-product-banner
-            var miniBannerEl = document.querySelector('[aria-label="mini-product-banner"], #server-widgets_mini-product-banner, [id*="mini-product-banner"]');
-            if (miniBannerEl) {
-              var mbText = miniBannerEl.innerText || '';
-              var mbMatches = mbText.match(/[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{3,6}/g) || [];
-              var mbNums = [];
-              for (var mbi = 0; mbi < mbMatches.length; mbi++) {
-                var mbn = cleanNum(mbMatches[mbi]);
-                if (mbn > 50) mbNums.push(mbn);
-              }
-              if (mbNums.length >= 2) {
-                mbNums.sort(function(a, b) { return a - b; });
-                var bDisc = mbNums[0];
-                var bMrp = mbNums[mbNums.length - 1];
-                if (bDisc < bMrp) {
-                  discountedPrice = bDisc;
-                  originalPrice = bMrp;
-                  discountedCandidates.unshift(bDisc);
-                }
-              } else if (mbNums.length === 1) {
-                if (!originalPrice) originalPrice = mbNums[0];
-              }
-            }
-
-            // B. Live container [aria-label="priceinfo_container"] / [aria-label="price_and_timer_container"]
-            var pInfo = document.querySelector('[aria-label="priceinfo_container"], [aria-label="price_and_timer_container"]');
-            if (pInfo) {
-              var mrpEl = pInfo.querySelector('[aria-label="mrp_price"]');
+            // A. Live PDP price container (m-site & desktop)
+            var pInfo = document.querySelector('[aria-label="priceinfo_container"], [aria-label="price_and_timer_container"], .pdp-price-info, .pdp-discount-container');
+            if (pInfo && isVisible(pInfo)) {
+              var mrpEl = pInfo.querySelector('[aria-label="mrp_price"], .pdp-mrp, s, del');
               if (mrpEl) {
-                var mV = cleanNum(mrpEl.innerText);
+                var mV = parseMyntraPrice(mrpEl.innerText);
                 if (mV > 50) originalPrice = mV;
               }
 
-              // Extract all numbers inside priceinfo_container (e.g. "MRP ₹4,299 ₹1,504 65% OFF")
-              var allMatches = (pInfo.innerText || '').match(/[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{3,6}/g) || [];
-              for (var mi = 0; mi < allMatches.length; mi++) {
-                var cand = cleanNum(allMatches[mi]);
-                // Discounted price must be > 50 and strictly less than MRP (if MRP is known)
-                if (cand > 50 && (!originalPrice || cand < originalPrice)) {
-                  discountedCandidates.push(cand);
-                  if (!discountedPrice) discountedPrice = cand;
+              // Check the clean portion before any "MEGA DEAL / Get at / Coupon" text
+              var rawPInfo = (pInfo.innerText || '').replace(/\u00a0/g, ' ');
+              var stopIdx = rawPInfo.search(/mega\s*deal|get\s+at|best\s*price|coupon|bank\s+offer|extra\s+[^\n]*off/i);
+              var cleanHeaderText = stopIdx >= 0 ? rawPInfo.substring(0, stopIdx) : rawPInfo;
+
+              // Extract ₹-prefixed prices from cleanHeaderText (e.g. "MRP ₹2,499 ₹2,249 (10% OFF)")
+              var hdrRupees = cleanHeaderText.match(/[\u20b9]\s*[0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?/g) || [];
+              var hdrNums = [];
+              for (var hi = 0; hi < hdrRupees.length; hi++) {
+                var hv = parseMyntraPrice(hdrRupees[hi]);
+                if (hv > 50) hdrNums.push(hv);
+              }
+              if (hdrNums.length >= 2) {
+                hdrNums.sort(function(a, b) { return a - b; });
+                discountedPrice = hdrNums[0];
+                if (!originalPrice) originalPrice = hdrNums[hdrNums.length - 1];
+              } else if (hdrNums.length === 1) {
+                if (originalPrice && hdrNums[0] < originalPrice) {
+                  discountedPrice = hdrNums[0];
+                } else if (!originalPrice) {
+                  discountedPrice = hdrNums[0];
+                }
+              }
+
+              // Also inspect leaf non-struck currency nodes inside pInfo if still missing
+              if (!discountedPrice) {
+                var pNodes = pInfo.querySelectorAll('span, div, strong, p, b');
+                var leafNums = [];
+                for (var pi = 0; pi < pNodes.length; pi++) {
+                  var pEl = pNodes[pi];
+                  if (!isVisible(pEl) || isStruckOrOld(pEl) || isCouponOrOfferNode(pEl, pInfo)) continue;
+                  var hasChildCur = false;
+                  for (var ki = 0; ki < (pEl.children || []).length; ki++) {
+                    if (/[\u20b9]|Rs\.?\s*\d/i.test(pEl.children[ki].innerText || '')) { hasChildCur = true; break; }
+                  }
+                  if (hasChildCur) continue;
+                  var pTxt = (pEl.innerText || '').trim();
+                  if (!pTxt || pTxt.length > 40) continue;
+                  var pm = pTxt.match(/[\u20b9]\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)/);
+                  if (pm) {
+                    var pv = parseMyntraPrice(pm[1]);
+                    if (pv > 50 && (!originalPrice || pv < originalPrice)) leafNums.push(pv);
+                  }
+                }
+                if (leafNums.length > 0) {
+                  leafNums.sort(function(a, b) { return a - b; });
+                  discountedPrice = leafNums[0];
                 }
               }
             }
 
-            // C. Additional DOM elements: .pdp-price, .pdp-selling-price
-            var pdpPriceEl = document.querySelector('.pdp-price, .pdp-selling-price');
-            if (pdpPriceEl) {
-              var pVal = cleanNum(pdpPriceEl.innerText);
-              if (pVal > 50 && (!originalPrice || pVal < originalPrice)) {
-                discountedCandidates.push(pVal);
-                if (!discountedPrice) discountedPrice = pVal;
+            // B. Desktop PDP selectors (.pdp-price strong / .pdp-price)
+            if (!discountedPrice) {
+              var pdpPriceEl = document.querySelector('.pdp-price strong, .pdp-price, .pdp-selling-price');
+              if (pdpPriceEl && isVisible(pdpPriceEl) && !isCouponOrOfferNode(pdpPriceEl, document.body)) {
+                var pVal = parseMyntraPrice(pdpPriceEl.innerText);
+                if (pVal > 50) discountedPrice = pVal;
               }
             }
-            var pdpMrpEl = document.querySelector('.pdp-mrp, s, del');
-            if (pdpMrpEl && !originalPrice) {
-              var mValDom = cleanNum(pdpMrpEl.innerText);
-              if (mValDom > 50) originalPrice = mValDom;
+            if (!originalPrice) {
+              var pdpMrpEl = document.querySelector('.pdp-mrp s, .pdp-mrp');
+              if (pdpMrpEl && isVisible(pdpMrpEl)) {
+                var mValDom = parseMyntraPrice(pdpMrpEl.innerText);
+                if (mValDom > 50) originalPrice = mValDom;
+              }
+            }
+
+            // C. Live DOM Title (always read from visible PDP title if present)
+            var domTitleEl = document.querySelector('.pdp-title, .pdp-name, h1.pdp-title, h1');
+            if (domTitleEl && isVisible(domTitleEl)) {
+              var brandEl = document.querySelector('.pdp-title');
+              var nameEl = document.querySelector('.pdp-name');
+              if (brandEl && nameEl && brandEl !== nameEl) {
+                product.title = (brandEl.innerText.trim() + ' ' + nameEl.innerText.trim()).trim();
+              } else {
+                var dt = domTitleEl.innerText.trim();
+                if (dt && dt.length >= 3) product.title = dt;
+              }
             }
           } catch(e) {}
 
-          // ── STRATEGY 2: Redux SSR State (window.__REDUX_STATE__) ──
+          // ── STRATEGY 2: Scoped Body Text Regex (BEFORE Mega Deal / Coupon / Add to Bag) ──
+          if (!discountedPrice) {
+            try {
+              var rawText = (document.body.innerText || '').replace(/[\s\u00a0]+/g, ' ');
+              // Strip leading app-download / coupon banners and stop before MEGA DEAL / Add to Bag
+              var cutIdx = rawText.search(/MEGA\s*DEAL|Get\s+at\s*[\u20b9]|With\s+Coupon|Add\s+to\s+Bag/i);
+              var pdpChunk = cutIdx > 0 ? rawText.substring(Math.max(0, cutIdx - 400), cutIdx) : rawText;
+
+              var reg1 = /mrp\s*[:\s]*(?:rs\.?|inr|[\u20b9])?\s*([0-9]{1,3}(?:,[0-9]{2,3})*)\s*(?:rs\.?|inr|[\u20b9])\s*([0-9]{1,3}(?:,[0-9]{2,3})*)\s*\(?\s*[0-9]+%\s*off\)?/i;
+              var m1 = pdpChunk.match(reg1);
+              if (m1) {
+                var mrpV1 = parseMyntraPrice(m1[1]);
+                var sellV1 = parseMyntraPrice(m1[2]);
+                if (sellV1 > 50 && sellV1 <= mrpV1) {
+                  discountedPrice = sellV1;
+                  if (!originalPrice) originalPrice = mrpV1;
+                }
+              }
+
+              if (!discountedPrice) {
+                var reg2 = /[\u20b9]\s*([0-9]{1,3}(?:,[0-9]{2,3})*)\s*mrp\s*[:\s]*(?:rs\.?|inr|[\u20b9])?\s*([0-9]{1,3}(?:,[0-9]{2,3})*)\s*\(?\s*[0-9]+%\s*off\)?/i;
+                var m2 = pdpChunk.match(reg2);
+                if (m2) {
+                  var sellV2 = parseMyntraPrice(m2[1]);
+                  var mrpV2 = parseMyntraPrice(m2[2]);
+                  if (sellV2 > 50 && sellV2 <= mrpV2) {
+                    discountedPrice = sellV2;
+                    if (!originalPrice) originalPrice = mrpV2;
+                  }
+                }
+              }
+
+              if (!discountedPrice && !originalPrice) {
+                var reg3 = /mrp\s*[:\s]*(?:rs\.?|inr|[\u20b9])\s*([0-9]{1,3}(?:,[0-9]{2,3})*)/i;
+                var m3 = pdpChunk.match(reg3);
+                if (m3) {
+                  var mrpV3 = parseMyntraPrice(m3[1]);
+                  if (mrpV3 > 50) originalPrice = mrpV3;
+                }
+              }
+            } catch(e) {}
+          }
+
+          // ── STRATEGY 3: Redux SSR State (STRICTLY matched to currentStyleId) ──
+          // Never reads stale SPA pages or related/similar product widgets!
+          var reduxColor = '';
           try {
             var state = window.__REDUX_STATE__;
             if (!state) {
@@ -1323,22 +1450,27 @@ class _BrandWebViewScreenState extends State<BrandWebViewScreen> {
                 if (!pData || !pData.response || !pData.response.page) continue;
                 var page = pData.response.page;
 
-                // GTM Meta for title & price
-                if (page.pageMeta && page.pageMeta.gtmData) {
-                  var gtm = page.pageMeta.gtmData;
-                  if (gtm.productDisplayName && !product.title) {
-                    product.title = gtm.productDisplayName;
-                  }
-                  if (gtm.productPrice && !originalPrice) {
-                    var gtmMrp = cleanNum(gtm.productPrice);
-                    if (gtmMrp > 50) originalPrice = gtmMrp;
-                  }
-                  if (gtm.productPriceAfterDiscount) {
-                    var gtmDisc = cleanNum(gtm.productPriceAfterDiscount);
-                    if (gtmDisc > 50 && (!originalPrice || gtmDisc < originalPrice)) {
-                      discountedCandidates.push(gtmDisc);
-                      if (!discountedPrice) discountedPrice = gtmDisc;
-                    }
+                // Ensure this Redux page corresponds to the CURRENT URL's styleId (avoid stale SPA SSR data!)
+                var gtm = (page.pageMeta && page.pageMeta.gtmData) ? page.pageMeta.gtmData : {};
+                var gtmId = String(gtm.styleId || gtm.productId || '');
+                if (currentStyleId && gtmId && gtmId !== currentStyleId) continue;
+                if (currentStyleId && !gtmId && pId.indexOf(currentStyleId) === -1) {
+                  var pageStr = '';
+                  try { pageStr = JSON.stringify(page.pageMeta || {}); } catch(_) {}
+                  if (pageStr.indexOf(currentStyleId) === -1) continue;
+                }
+
+                if (gtm.productDisplayName && !product.title) {
+                  product.title = gtm.productDisplayName;
+                }
+                if (!originalPrice && gtm.productPrice) {
+                  var gtmMrp = parseMyntraPrice(gtm.productPrice);
+                  if (gtmMrp > 50) originalPrice = gtmMrp;
+                }
+                if (!discountedPrice && gtm.productPriceAfterDiscount) {
+                  var gtmDisc = parseMyntraPrice(gtm.productPriceAfterDiscount);
+                  if (gtmDisc > 50 && (!originalPrice || gtmDisc <= originalPrice)) {
+                    discountedPrice = gtmDisc;
                   }
                 }
 
@@ -1346,32 +1478,16 @@ class _BrandWebViewScreenState extends State<BrandWebViewScreen> {
                 for (var ci = 0; ci < comps.length; ci++) {
                   var comp = comps[ci];
                   var itemData = comp.itemData || {};
-
-                  // Check mini-product-banner first for on-screen banner pricing
-                  if (comp.id === 'mini-product-banner' || itemData.widgetType === 'MINI_PRODUCT_BANNER') {
-                    var mbData = itemData.data || {};
-                    if (mbData.price) {
-                      var mbMrp = cleanNum(mbData.price.mrp);
-                      var mbDisc = cleanNum(mbData.price.discounted);
-                      if (mbMrp > 50) originalPrice = mbMrp;
-                      if (mbDisc > 50 && (!mbMrp || mbDisc < mbMrp)) {
-                        discountedPrice = mbDisc;
-                        discountedCandidates.unshift(mbDisc);
-                      }
-                    }
-                    if (mbData.name && !product.title) {
-                      product.title = mbData.name;
-                    }
-                    if (mbData.defaultImageUrl && !product.image) {
-                      product.image = mbData.defaultImageUrl;
-                    }
-                    continue;
-                  }
+                  var wType = (itemData.widgetType || comp.id || '').toUpperCase();
+                  if (wType.includes('SIMILAR') || wType.includes('CROSS') || wType.includes('RECOMMEND') || wType.includes('BANNER')) continue;
 
                   var cData = itemData.data || {};
                   if (cData.showAD || cData.adText === 'AD') continue;
+                  var compStyleId = String(cData.id || cData.styleId || '');
+                  if (currentStyleId && compStyleId && compStyleId !== currentStyleId) continue;
 
-                  // Title & Brand from PDP_PRODUCT_INFO
+                  if (cData.baseColour && !reduxColor) reduxColor = String(cData.baseColour).trim();
+
                   if (cData.title && !product.title) {
                     var brandName = (cData.brand && (cData.brand.name || cData.brand)) || '';
                     var titleStr = typeof cData.title === 'string' ? cData.title : (cData.title.title || '');
@@ -1384,21 +1500,18 @@ class _BrandWebViewScreenState extends State<BrandWebViewScreen> {
                     }
                   }
 
-                  // Proper Price info from PDP_PRODUCT_INFO
-                  if (cData.priceInfo) {
-                    var pi = cData.priceInfo;
-                    var disc = pi.discounted != null ? pi.discounted : pi.discountedPrice;
-                    var mrp = pi.mrp != null ? pi.mrp : pi.maximumRetailPrice;
-                    var dVal = cleanNum(disc);
-                    var mVal2 = cleanNum(mrp);
+                  if (cData.priceInfo && (!currentStyleId || compStyleId === currentStyleId || wType.includes('PRODUCT_INFO'))) {
+                    var piObj = cData.priceInfo;
+                    var disc = piObj.discounted != null ? piObj.discounted : piObj.discountedPrice;
+                    var mrp = piObj.mrp != null ? piObj.mrp : piObj.maximumRetailPrice;
+                    var dVal = parseMyntraPrice(disc);
+                    var mVal2 = parseMyntraPrice(mrp);
                     if (mVal2 > 50 && !originalPrice) originalPrice = mVal2;
-                    if (dVal > 50 && (!originalPrice || dVal < originalPrice)) {
-                      discountedCandidates.push(dVal);
-                      if (!discountedPrice) discountedPrice = dVal;
+                    if (dVal > 50 && !discountedPrice && (!originalPrice || dVal <= originalPrice)) {
+                      discountedPrice = dVal;
                     }
                   }
 
-                  // Image URL
                   if (!product.image) {
                     if (cData.pdpImageURL) {
                       product.image = cData.pdpImageURL;
@@ -1409,214 +1522,179 @@ class _BrandWebViewScreenState extends State<BrandWebViewScreen> {
                     }
                   }
 
-                  // Sizes & SizePrices
-                  if (!product.sizePrices) {
-                    var skuData = cData.skuData;
-                    if (Array.isArray(skuData)) {
-                      var sp = {};
-                      for (var k = 0; k < skuData.length; k++) {
-                        var sku = skuData[k];
-                        var sz = (sku.myntraSize || sku.brandSize || sku.value || '').toString().trim().toUpperCase();
-                        var szPrice = null;
-                        if (Array.isArray(sku.sellersData) && sku.sellersData.length > 0) {
-                          szPrice = sku.sellersData[0].discountedPrice || sku.sellersData[0].price;
-                        }
-                        if (sz && szPrice && Number(szPrice) > 50) {
-                          sp[sz] = Number(szPrice);
-                        }
+                  if (!product.sizePrices && Array.isArray(cData.skuData)) {
+                    var sp = {};
+                    for (var k = 0; k < cData.skuData.length; k++) {
+                      var sku = cData.skuData[k];
+                      var sz = (sku.myntraSize || sku.brandSize || sku.value || '').toString().trim().toUpperCase();
+                      var szPrice = null;
+                      if (Array.isArray(sku.sellersData) && sku.sellersData.length > 0) {
+                        szPrice = sku.sellersData[0].discountedPrice || sku.sellersData[0].price;
                       }
-                      if (Object.keys(sp).length > 0) {
-                        product.sizePrices = sp;
-                      }
+                      var szPNum = parseMyntraPrice(szPrice);
+                      if (sz && szPNum > 50) sp[sz] = szPNum;
                     }
+                    if (Object.keys(sp).length > 0) product.sizePrices = sp;
                   }
                 }
               }
             }
           } catch(e) {}
 
-          // ── STRATEGY 3: Myntra Gateway API (Backup & Verification) ──
-          if (!product.title || !product.image || !discountedPrice) {
+          // ── STRATEGY 4: Myntra Gateway API (by currentStyleId) ──
+          if (currentStyleId && (!product.title || !product.image || !discountedPrice || !product.sizePrices)) {
             try {
-              var url = window.location.href;
-              var styleId = null;
-              var segM = url.match(/\/(\d{6,10})(?:[/?#]|$)/);
-              if (segM) styleId = segM[1];
+              var xhr = new XMLHttpRequest();
+              xhr.open('GET', window.location.origin + '/gateway/v2/product/' + currentStyleId, false);
+              xhr.setRequestHeader('Accept', 'application/json');
+              xhr.setRequestHeader('x-meta-app', 'appFamily=msite');
+              xhr.send(null);
 
-              if (styleId) {
-                var xhr = new XMLHttpRequest();
-                xhr.open('GET', 'https://www.myntra.com/gateway/v2/product/' + styleId, false);
-                xhr.setRequestHeader('Accept', 'application/json');
-                xhr.setRequestHeader('x-meta-app', 'appFamily=msite');
-                xhr.send(null);
+              if (xhr.status === 200) {
+                var data = JSON.parse(xhr.responseText);
+                var style = data.style || data.product || data.data || data;
 
-                if (xhr.status === 200) {
-                  var data = JSON.parse(xhr.responseText);
-                  var style = data.style || data.product || data.data || data;
+                var regP = style.price != null ? style.price : style.mrp;
+                var regPNum = parseMyntraPrice(regP);
+                if (regPNum > 50 && !originalPrice) originalPrice = regPNum;
 
-                  var regP = style.price != null ? style.price : style.mrp;
-                  if (regP && Number(regP) > 50 && !originalPrice) {
-                    originalPrice = Number(regP);
-                  }
+                var stDisc = style.discountedPrice != null ? style.discountedPrice : style.discounted;
+                var stDiscNum = parseMyntraPrice(stDisc);
+                if (stDiscNum > 50 && !discountedPrice && (!originalPrice || stDiscNum <= originalPrice)) {
+                  discountedPrice = stDiscNum;
+                }
 
-                  // Price from styleOptions
-                  var opts = style.styleOptions || style.sizes;
-                  if (Array.isArray(opts)) {
-                    for (var oi = 0; oi < opts.length; oi++) {
-                      var optItem = opts[oi];
-                      var optDisc = optItem.discountedPrice != null ? optItem.discountedPrice : (optItem.sellingPrice != null ? optItem.sellingPrice : null);
-                      if (optDisc && Number(optDisc) > 50 && (!originalPrice || Number(optDisc) < originalPrice)) {
-                        discountedCandidates.push(Number(optDisc));
-                        if (!discountedPrice) discountedPrice = Number(optDisc);
-                      }
+                var opts = style.styleOptions || style.sizes;
+                if (Array.isArray(opts)) {
+                  for (var oi = 0; oi < opts.length; oi++) {
+                    var optItem = opts[oi];
+                    var optDisc = parseMyntraPrice(optItem.discountedPrice != null ? optItem.discountedPrice : optItem.sellingPrice);
+                    if (optDisc > 50 && !discountedPrice && (!originalPrice || optDisc <= originalPrice)) {
+                      discountedPrice = optDisc;
                     }
                   }
-                  var stDisc = style.discountedPrice != null ? style.discountedPrice : style.discounted;
-                  if (stDisc && Number(stDisc) > 50 && (!originalPrice || Number(stDisc) < originalPrice)) {
-                    discountedCandidates.push(Number(stDisc));
-                    if (!discountedPrice) discountedPrice = Number(stDisc);
-                  }
+                }
 
-                  // Title from API
-                  if (!product.title) {
-                    var bName = (style.brandName || (style.brand && style.brand.name) || '').trim();
-                    var pName = (style.name || '').trim();
-                    if (pName) {
-                      if (bName && pName.toLowerCase().indexOf(bName.toLowerCase()) === 0) {
-                        product.title = pName;
-                      } else if (bName) {
-                        product.title = bName + ' ' + pName;
-                      } else {
-                        product.title = pName;
-                      }
+                if (!reduxColor && style.baseColour) reduxColor = String(style.baseColour).trim();
+
+                if (!product.title) {
+                  var bName = (style.brandName || (style.brand && style.brand.name) || '').trim();
+                  var pName = (style.name || '').trim();
+                  if (pName) {
+                    if (bName && pName.toLowerCase().indexOf(bName.toLowerCase()) === 0) {
+                      product.title = pName;
+                    } else if (bName) {
+                      product.title = bName + ' ' + pName;
+                    } else {
+                      product.title = pName;
                     }
                   }
+                }
 
-                  // Image from API
-                  if (!product.image) {
-                    function findImg(obj, depth) {
-                      if (!obj || depth > 12) return null;
-                      if (typeof obj === 'string') {
-                        if (obj.startsWith('http') && obj.includes('myntassets') && obj.includes('/images/') && !obj.includes('logo')) return obj;
-                        return null;
-                      }
-                      if (Array.isArray(obj)) {
-                        for (var i = 0; i < obj.length; i++) { var r = findImg(obj[i], depth+1); if (r) return r; }
-                        return null;
-                      }
-                      if (typeof obj !== 'object') return null;
-                      for (var k in obj) {
-                        if (k === 'reviews' || k === 'relatedProducts' || k === 'similar') continue;
-                        var res = findImg(obj[k], depth+1);
-                        if (res) return res;
-                      }
+                if (!product.image) {
+                  function findImg(obj, depth) {
+                    if (!obj || depth > 12) return null;
+                    if (typeof obj === 'string') {
+                      if (obj.startsWith('http') && obj.includes('myntassets') && obj.includes('/images/') && !obj.includes('logo')) return obj;
                       return null;
                     }
-                    var img = findImg(style.media, 0) || findImg(style.styleImages, 0) || findImg(style.images, 0);
-                    if (img) product.image = img;
-                  }
-
-                  if (style.landingPageUrl) {
-                    product.url = 'https://www.myntra.com/' + style.landingPageUrl.replace(/^\//, '');
-                  }
-
-                  // Sizes / sizePrices from API
-                  if (!product.sizePrices && Array.isArray(opts)) {
-                    var sp2 = {};
-                    for (var o2 = 0; o2 < opts.length; o2++) {
-                      var opt2 = opts[o2];
-                      var sz2 = (opt2.value || opt2.label || opt2.size || '').toString().trim().toUpperCase();
-                      var pr2 = opt2.discountedPrice != null ? opt2.discountedPrice : (opt2.price != null ? opt2.price : opt2.sellingPrice);
-                      if (sz2 && pr2 && Number(pr2) > 50) {
-                        sp2[sz2] = Number(pr2);
-                      }
+                    if (Array.isArray(obj)) {
+                      for (var i = 0; i < obj.length; i++) { var r = findImg(obj[i], depth+1); if (r) return r; }
+                      return null;
                     }
-                    if (Object.keys(sp2).length > 0) {
-                      product.sizePrices = sp2;
+                    if (typeof obj !== 'object') return null;
+                    for (var k in obj) {
+                      if (k === 'reviews' || k === 'relatedProducts' || k === 'similar') continue;
+                      var res = findImg(obj[k], depth+1);
+                      if (res) return res;
                     }
+                    return null;
                   }
+                  var img = findImg(style.media, 0) || findImg(style.styleImages, 0) || findImg(style.images, 0);
+                  if (img) product.image = img;
+                }
+
+                if (style.landingPageUrl) {
+                  product.url = 'https://www.myntra.com/' + style.landingPageUrl.replace(/^\//, '');
+                }
+
+                if (!product.sizePrices && Array.isArray(opts)) {
+                  var sp2 = {};
+                  for (var o2 = 0; o2 < opts.length; o2++) {
+                    var opt2 = opts[o2];
+                    var sz2 = (opt2.value || opt2.label || opt2.size || '').toString().trim().toUpperCase();
+                    var pr2 = parseMyntraPrice(opt2.discountedPrice != null ? opt2.discountedPrice : (opt2.price != null ? opt2.price : opt2.sellingPrice));
+                    if (sz2 && pr2 > 50) sp2[sz2] = pr2;
+                  }
+                  if (Object.keys(sp2).length > 0) product.sizePrices = sp2;
                 }
               }
             } catch(e) {}
           }
 
-          // ── STRATEGY 4: DOM Text Regex Fallback ──
-          if (!discountedPrice) {
+          // ── 5. JSON-LD Fallback ──
+          if (!discountedPrice && !originalPrice) {
             try {
-              var rawText = document.body.innerText.replace(/[\s\u00a0]+/g, ' ');
-
-              var reg1 = /mrp\s*[:\s]*(?:rs\.?|inr|[\u20b9₹])?\s*([0-9]{1,3}(?:,[0-9]{3})*)\s*(?:rs\.?|inr|[\u20b9₹])?\s*([0-9]{1,3}(?:,[0-9]{3})*)\s*\(?\s*([0-9]+)%\s*off\)?/i;
-              var m1 = rawText.match(reg1);
-              if (m1) {
-                var mrpV1 = cleanNum(m1[1]);
-                var sellV1 = cleanNum(m1[2]);
-                if (sellV1 > 50 && sellV1 < mrpV1) {
-                  discountedPrice = sellV1;
-                  if (!originalPrice) originalPrice = mrpV1;
+              var ldScripts = document.querySelectorAll('script[type="application/ld+json"]');
+              for (var ldi = 0; ldi < ldScripts.length; ldi++) {
+                var ldData = JSON.parse(ldScripts[ldi].innerText || '{}');
+                var ldItems = Array.isArray(ldData['@graph']) ? ldData['@graph'] : (Array.isArray(ldData) ? ldData : [ldData]);
+                for (var ldj = 0; ldj < ldItems.length; ldj++) {
+                  var ldItem = ldItems[ldj];
+                  if (ldItem && ldItem['@type'] === 'Product' && ldItem.offers) {
+                    var ldOffer = Array.isArray(ldItem.offers) ? ldItem.offers[0] : ldItem.offers;
+                    var ldP = parseMyntraPrice(ldOffer.lowPrice || ldOffer.price);
+                    if (ldP > 50) { discountedPrice = ldP; break; }
+                  }
                 }
+                if (discountedPrice) break;
               }
-
-              var reg2 = /(?:rs\.?|inr|[\u20b9₹])?\s*([0-9]{1,3}(?:,[0-9]{3})*)\s*mrp\s*[:\s]*(?:rs\.?|inr|[\u20b9₹])?\s*([0-9]{1,3}(?:,[0-9]{3})*)\s*\(?\s*([0-9]+)%\s*off\)?/i;
-              var m2 = rawText.match(reg2);
-              if (m2) {
-                var sellV2 = cleanNum(m2[1]);
-                var mrpV2 = cleanNum(m2[2]);
-                if (sellV2 > 50 && sellV2 < mrpV2) {
-                  discountedPrice = sellV2;
-                  if (!originalPrice) originalPrice = mrpV2;
-                }
-              }
-            } catch(e) {}
+            } catch(_) {}
           }
 
-          // ── 5. FINAL PRICE SELECTION (PROPER DISCOUNTED PRICE OR ORIGINAL PRICE) ──
-          // "I want to take proper discounted price if have or else take original price."
-          if (discountedPrice && discountedPrice > 50 && (!originalPrice || discountedPrice < originalPrice)) {
+          // ── 6. FINAL PRICE SELECTION ──
+          if (discountedPrice && discountedPrice > 50 && (!originalPrice || discountedPrice <= originalPrice)) {
             product.price = String(discountedPrice);
-          } else if (discountedCandidates.length > 0) {
-            var minDisc = null;
-            for (var dci = 0; dci < discountedCandidates.length; dci++) {
-              var dc = discountedCandidates[dci];
-              if (dc > 50 && (!originalPrice || dc < originalPrice)) {
-                if (minDisc === null || dc < minDisc) minDisc = dc;
-              }
-            }
-            if (minDisc) {
-              product.price = String(minDisc);
-            } else if (originalPrice && originalPrice > 50) {
-              product.price = String(originalPrice);
-            } else {
-              product.price = String(discountedCandidates[0]);
-            }
           } else if (originalPrice && originalPrice > 50) {
             product.price = String(originalPrice);
+          } else if (discountedPrice && discountedPrice > 50) {
+            product.price = String(discountedPrice);
           }
 
-          // ── 6. ACTIVE SELECTED VARIANT CHECK ──
+          // ── 7. ACTIVE SELECTED VARIANT CHECK (Ignore carousel dots / ratings) ──
           try {
             var variants = [];
-            var sEls = document.querySelectorAll('button, li');
+            var sizeContainer = document.querySelector('[class*="size-buttons"], [class*="sizeSelector"], [class*="size-selector"], [id*="size" i], [aria-label*="size" i]');
+            var sEls = (sizeContainer || document).querySelectorAll('button, li, [role="radio"], [role="button"]');
             var selectedSizeVal = null;
             for (var v = 0; v < sEls.length; v++) {
               var sb = sEls[v];
-              var cls = (sb.className || '').toLowerCase();
-              if (cls.includes('active') || cls.includes('selected') || sb.getAttribute('aria-selected') === 'true') {
-                var stxt = (sb.innerText || '').trim();
-                if (stxt.match(/^([0-9]{1,3}|XS|S|M|L|XL|XXL|XXXL|One Size|Free Size)$/i)) {
+              if (sb.closest && sb.closest('[class*="dot"], [class*="carousel"], [class*="slider"], [class*="slick"], [class*="pagination"], [class*="rating"], [class*="banner"]')) continue;
+              var cls = (sb.className && typeof sb.className === 'string') ? sb.className.toLowerCase() : '';
+              if (cls.includes('active') || cls.includes('selected') || sb.getAttribute('aria-selected') === 'true' || sb.getAttribute('aria-checked') === 'true') {
+                var stxt = (sb.innerText || '').trim().split('\n')[0].trim();
+                var isWordSize = /^(?:XXS|XS|S|M|L|XL|XXL|XXXL|One Size|Free Size)$/i.test(stxt);
+                var isNumSize = sizeContainer && /^[0-9]{1,2}$/.test(stxt) && parseInt(stxt, 10) >= 2;
+                if (isWordSize || isNumSize) {
                   selectedSizeVal = stxt.toUpperCase();
                   variants.push('Size: ' + stxt);
                   break;
                 }
               }
             }
+
+            var colVal = '';
             var colBtn = document.querySelector('[class*="colour"][class*="select"], [class*="color"][class*="select"], [aria-selected="true"][class*="colour"]');
             if (colBtn) {
               var colTxt = (colBtn.innerText || colBtn.getAttribute('title') || '').trim();
-              if (colTxt && colTxt.length < 20) variants.push('Colour: ' + colTxt);
+              if (colTxt && colTxt.length < 25) colVal = colTxt;
             }
+            if (!colVal && reduxColor) colVal = reduxColor;
+            if (colVal) variants.push('Colour: ' + colVal);
+
             product.variants = variants.join(', ');
 
-            // If user has a size selected and we have per-size price, use that size's proper discounted price
+            // Per-size discounted price override when user selects a size
             if (selectedSizeVal && product.sizePrices && product.sizePrices[selectedSizeVal]) {
               var spVal = product.sizePrices[selectedSizeVal];
               if (spVal && Number(spVal) > 50) {
@@ -1624,22 +1702,6 @@ class _BrandWebViewScreenState extends State<BrandWebViewScreen> {
               }
             }
           } catch(e) {}
-
-          // ── 7. POST-VALIDATION ANTI-MRP SAFEGUARD ──
-          if (originalPrice && product.price && cleanNum(product.price) === originalPrice) {
-            // If any valid discounted price strictly less than original price exists, use it!
-            if (discountedPrice && discountedPrice < originalPrice) {
-              product.price = String(discountedPrice);
-            } else if (discountedCandidates.length > 0) {
-              for (var ci2 = 0; ci2 < discountedCandidates.length; ci2++) {
-                var dv = discountedCandidates[ci2];
-                if (dv > 50 && dv < originalPrice) {
-                  product.price = String(dv);
-                  break;
-                }
-              }
-            }
-          }
 
           // ── 8. TITLE & IMAGE FALLBACKS ──
           if (!product.title || product.title.length < 3) {
