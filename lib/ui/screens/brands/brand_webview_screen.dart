@@ -1304,8 +1304,12 @@ class _BrandWebViewScreenState extends State<BrandWebViewScreen> {
               var rawPInfo = (pInfo.innerText || '').replace(/\u00a0/g, ' ');
               var stopIdx = rawPInfo.search(/mega\s*deal|get\s+at|best\s*price|coupon|bank\s+offer|extra\s+[^\n]*off/i);
               var cleanHeaderText = stopIdx >= 0 ? rawPInfo.substring(0, stopIdx) : rawPInfo;
+              // Strip discount-amount badges like "(₹150 OFF)" or "(10% OFF)" so "₹150" is never mistaken for the product price!
+              cleanHeaderText = cleanHeaderText
+                .replace(/\(?\s*(?:[\u20b9]|Rs\.?|INR)\s*[0-9,]+(?:\.[0-9]{1,2})?\s*OFF\s*\)?/gi, ' ')
+                .replace(/\(?\s*[0-9]+%\s*OFF\s*\)?/gi, ' ');
 
-              // Extract ₹-prefixed prices from cleanHeaderText (e.g. "MRP ₹2,499 ₹2,249 (10% OFF)")
+              // Extract ₹-prefixed prices from cleanHeaderText (e.g. "MRP ₹6,900 ₹6,750")
               var hdrRupees = cleanHeaderText.match(/[\u20b9]\s*[0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?/g) || [];
               var hdrNums = [];
               for (var hi = 0; hi < hdrRupees.length; hi++) {
@@ -1338,6 +1342,8 @@ class _BrandWebViewScreenState extends State<BrandWebViewScreen> {
                   if (hasChildCur) continue;
                   var pTxt = (pEl.innerText || '').trim();
                   if (!pTxt || pTxt.length > 40) continue;
+                  // Skip discount badge text like "(₹150 OFF)" or "(10% OFF)"
+                  if (/\boff\b|\bsave\b/i.test(pTxt)) continue;
                   var pm = pTxt.match(/[\u20b9]\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)/);
                   if (pm) {
                     var pv = parseMyntraPrice(pm[1]);
@@ -1367,16 +1373,22 @@ class _BrandWebViewScreenState extends State<BrandWebViewScreen> {
               }
             }
 
-            // C. Live DOM Title (always read from visible PDP title if present)
-            var domTitleEl = document.querySelector('.pdp-title, .pdp-name, h1.pdp-title, h1');
-            if (domTitleEl && isVisible(domTitleEl)) {
-              var brandEl = document.querySelector('.pdp-title');
-              var nameEl = document.querySelector('.pdp-name');
-              if (brandEl && nameEl && brandEl !== nameEl) {
-                product.title = (brandEl.innerText.trim() + ' ' + nameEl.innerText.trim()).trim();
-              } else {
-                var dt = domTitleEl.innerText.trim();
-                if (dt && dt.length >= 3) product.title = dt;
+            // C. Live DOM Title (skip sticky header bar brand-only label)
+            var brandEl = document.querySelector('.pdp-title');
+            var nameEl = document.querySelector('.pdp-name');
+            if (brandEl && nameEl && isVisible(nameEl) && brandEl !== nameEl) {
+              product.title = (brandEl.innerText.trim() + ' ' + nameEl.innerText.trim()).trim();
+            } else {
+              var h1Els = document.querySelectorAll('h1');
+              for (var h1i = 0; h1i < h1Els.length; h1i++) {
+                var hEl = h1Els[h1i];
+                if (!isVisible(hEl)) continue;
+                if (hEl.closest && hEl.closest('header, [class*="header"], [class*="navbar"], [class*="banner"]')) continue;
+                var hTxt = (hEl.innerText || '').trim();
+                if (hTxt && hTxt.length >= 5) {
+                  product.title = hTxt;
+                  break;
+                }
               }
             }
           } catch(e) {}
@@ -1385,11 +1397,11 @@ class _BrandWebViewScreenState extends State<BrandWebViewScreen> {
           if (!discountedPrice) {
             try {
               var rawText = (document.body.innerText || '').replace(/[\s\u00a0]+/g, ' ');
-              // Strip leading app-download / coupon banners and stop before MEGA DEAL / Add to Bag
+              // Stop before MEGA DEAL / Add to Bag and strip any leading app-download banner
               var cutIdx = rawText.search(/MEGA\s*DEAL|Get\s+at\s*[\u20b9]|With\s+Coupon|Add\s+to\s+Bag/i);
               var pdpChunk = cutIdx > 0 ? rawText.substring(Math.max(0, cutIdx - 400), cutIdx) : rawText;
 
-              var reg1 = /mrp\s*[:\s]*(?:rs\.?|inr|[\u20b9])?\s*([0-9]{1,3}(?:,[0-9]{2,3})*)\s*(?:rs\.?|inr|[\u20b9])\s*([0-9]{1,3}(?:,[0-9]{2,3})*)\s*\(?\s*[0-9]+%\s*off\)?/i;
+              var reg1 = /mrp\s*[:\s]*(?:rs\.?|inr|[\u20b9])?\s*([0-9]{1,3}(?:,[0-9]{2,3})*)\s*(?:rs\.?|inr|[\u20b9])\s*([0-9]{1,3}(?:,[0-9]{2,3})*)\s*\(?\s*(?:[0-9]+%|(?:rs\.?|inr|[\u20b9])\s*[0-9,]+)\s*off\)?/i;
               var m1 = pdpChunk.match(reg1);
               if (m1) {
                 var mrpV1 = parseMyntraPrice(m1[1]);
@@ -1401,7 +1413,7 @@ class _BrandWebViewScreenState extends State<BrandWebViewScreen> {
               }
 
               if (!discountedPrice) {
-                var reg2 = /[\u20b9]\s*([0-9]{1,3}(?:,[0-9]{2,3})*)\s*mrp\s*[:\s]*(?:rs\.?|inr|[\u20b9])?\s*([0-9]{1,3}(?:,[0-9]{2,3})*)\s*\(?\s*[0-9]+%\s*off\)?/i;
+                var reg2 = /[\u20b9]\s*([0-9]{1,3}(?:,[0-9]{2,3})*)\s*mrp\s*[:\s]*(?:rs\.?|inr|[\u20b9])?\s*([0-9]{1,3}(?:,[0-9]{2,3})*)\s*\(?\s*(?:[0-9]+%|(?:rs\.?|inr|[\u20b9])\s*[0-9,]+)\s*off\)?/i;
                 var m2 = pdpChunk.match(reg2);
                 if (m2) {
                   var sellV2 = parseMyntraPrice(m2[1]);
