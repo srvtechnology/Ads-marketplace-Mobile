@@ -21,12 +21,13 @@ class EcommerceCheckoutScreen extends StatefulWidget {
   }
 
   @override
-  State<EcommerceCheckoutScreen> createState() => _EcommerceCheckoutScreenState();
+  State<EcommerceCheckoutScreen> createState() =>
+      _EcommerceCheckoutScreenState();
 }
 
 class _EcommerceCheckoutScreenState extends State<EcommerceCheckoutScreen> {
   final _formKey = GlobalKey<FormState>();
-  
+
   late TextEditingController _nameController;
   late TextEditingController _countryCodeController;
   late TextEditingController _emailController;
@@ -49,15 +50,17 @@ class _EcommerceCheckoutScreenState extends State<EcommerceCheckoutScreen> {
   void initState() {
     super.initState();
     final user = context.read<UserDetailsCubit>().state.user;
-    
+
     _nameController = TextEditingController(text: user?.name ?? '');
     _countryCodeController = TextEditingController(text: '+975');
     _emailController = TextEditingController(text: user?.email ?? '');
     _mobileController = TextEditingController(text: user?.mobile ?? '');
-    _shippingAddressController = TextEditingController(text: user?.address ?? '');
+    _shippingAddressController =
+        TextEditingController(text: user?.address ?? '');
     _shippingZipcodeController = TextEditingController();
     _shippingLandmarkController = TextEditingController();
-    _billingAddressController = TextEditingController(text: user?.address ?? '');
+    _billingAddressController =
+        TextEditingController(text: user?.address ?? '');
     _billingZipcodeController = TextEditingController();
     _billingLandmarkController = TextEditingController();
     _remarksController = TextEditingController();
@@ -106,9 +109,15 @@ class _EcommerceCheckoutScreenState extends State<EcommerceCheckoutScreen> {
           'email': _emailController.text.trim(),
           'shipping_zipcode': _shippingZipcodeController.text.trim(),
           'shipping_landmark': _shippingLandmarkController.text.trim(),
-          'billing_address': _isBillingSameAsShipping ? _shippingAddressController.text.trim() : _billingAddressController.text.trim(),
-          'billing_zipcode': _isBillingSameAsShipping ? _shippingZipcodeController.text.trim() : _billingZipcodeController.text.trim(),
-          'billing_landmark': _isBillingSameAsShipping ? _shippingLandmarkController.text.trim() : _billingLandmarkController.text.trim(),
+          'billing_address': _isBillingSameAsShipping
+              ? _shippingAddressController.text.trim()
+              : _billingAddressController.text.trim(),
+          'billing_zipcode': _isBillingSameAsShipping
+              ? _shippingZipcodeController.text.trim()
+              : _billingZipcodeController.text.trim(),
+          'billing_landmark': _isBillingSameAsShipping
+              ? _shippingLandmarkController.text.trim()
+              : _billingLandmarkController.text.trim(),
           if (remarksText.isNotEmpty) 'remarks': remarksText,
         };
 
@@ -125,19 +134,25 @@ class _EcommerceCheckoutScreenState extends State<EcommerceCheckoutScreen> {
         );
       } else {
         context.read<CheckoutCubit>().checkout(
-          name: _nameController.text.trim(),
-          countryCode: _countryCodeController.text.trim(),
-          mobile: _mobileController.text.trim(),
-          shippingAddress: _shippingAddressController.text.trim(),
-          paymentMode: _paymentMode,
-          email: _emailController.text.trim(),
-          shippingZipcode: _shippingZipcodeController.text.trim(),
-          shippingLandmark: _shippingLandmarkController.text.trim(),
-          billingAddress: _isBillingSameAsShipping ? _shippingAddressController.text.trim() : _billingAddressController.text.trim(),
-          billingZipcode: _isBillingSameAsShipping ? _shippingZipcodeController.text.trim() : _billingZipcodeController.text.trim(),
-          billingLandmark: _isBillingSameAsShipping ? _shippingLandmarkController.text.trim() : _billingLandmarkController.text.trim(),
-          remarks: _remarksController.text.trim(),
-        );
+              name: _nameController.text.trim(),
+              countryCode: _countryCodeController.text.trim(),
+              mobile: _mobileController.text.trim(),
+              shippingAddress: _shippingAddressController.text.trim(),
+              paymentMode: _paymentMode,
+              email: _emailController.text.trim(),
+              shippingZipcode: _shippingZipcodeController.text.trim(),
+              shippingLandmark: _shippingLandmarkController.text.trim(),
+              billingAddress: _isBillingSameAsShipping
+                  ? _shippingAddressController.text.trim()
+                  : _billingAddressController.text.trim(),
+              billingZipcode: _isBillingSameAsShipping
+                  ? _shippingZipcodeController.text.trim()
+                  : _billingZipcodeController.text.trim(),
+              billingLandmark: _isBillingSameAsShipping
+                  ? _shippingLandmarkController.text.trim()
+                  : _billingLandmarkController.text.trim(),
+              remarks: _remarksController.text.trim(),
+            );
       }
     }
   }
@@ -146,7 +161,8 @@ class _EcommerceCheckoutScreenState extends State<EcommerceCheckoutScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: context.color.backgroundColor,
-      appBar: UiUtils.buildAppBar(context, showBackButton: true, title: 'Checkout'),
+      appBar:
+          UiUtils.buildAppBar(context, showBackButton: true, title: 'Checkout'),
       body: BlocListener<CheckoutCubit, CheckoutState>(
         listener: (context, state) async {
           if (state is CheckoutInProgress) {
@@ -162,9 +178,12 @@ class _EcommerceCheckoutScreenState extends State<EcommerceCheckoutScreen> {
               Navigator.of(context, rootNavigator: true).pop();
             }
             context.read<CartCubit>().fetchCart();
-            HelperUtils.showSnackBarMessage(context, 'Order Placed Successfully!', type: MessageType.success);
+            HelperUtils.showSnackBarMessage(
+                context, 'Order Placed Successfully!',
+                type: MessageType.success);
 
-            if (state.checkoutResponse.paymentUrl != null && state.checkoutResponse.paymentUrl!.isNotEmpty) {
+            if (state.checkoutResponse.paymentUrl != null &&
+                state.checkoutResponse.paymentUrl!.isNotEmpty) {
               final Uri uri = Uri.parse(state.checkoutResponse.paymentUrl!);
               if (await canLaunchUrl(uri)) {
                 await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -172,7 +191,8 @@ class _EcommerceCheckoutScreenState extends State<EcommerceCheckoutScreen> {
             }
 
             if (context.mounted) {
-              Navigator.pushReplacementNamed(context, Routes.ecommerceOrderList);
+              Navigator.pushReplacementNamed(
+                  context, Routes.ecommerceOrderList);
             }
           } else if (state is CheckoutFailure) {
             if (_isProgressDialogOpen) {
@@ -180,7 +200,8 @@ class _EcommerceCheckoutScreenState extends State<EcommerceCheckoutScreen> {
               Navigator.of(context, rootNavigator: true).pop();
             }
             context.read<CartCubit>().fetchCart(isSilent: true);
-            HelperUtils.showSnackBarMessage(context, state.errorMessage, type: MessageType.error);
+            HelperUtils.showSnackBarMessage(context, state.errorMessage,
+                type: MessageType.error);
           }
         },
         child: Form(
@@ -194,31 +215,40 @@ class _EcommerceCheckoutScreenState extends State<EcommerceCheckoutScreen> {
                 children: [
                   SizedBox(
                     width: 90,
-                    child: _buildTextField('Code', _countryCodeController, required: true),
+                    child: _buildTextField('Code', _countryCodeController,
+                        required: true),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: _buildTextField('Mobile Number', _mobileController, required: true, keyboardType: TextInputType.phone),
+                    child: _buildTextField('Mobile Number', _mobileController,
+                        required: true, keyboardType: TextInputType.phone),
                   ),
                 ],
               ),
-              _buildTextField('Email Address', _emailController, keyboardType: TextInputType.emailAddress),
-              
+              _buildTextField('Email Address', _emailController,
+                  keyboardType: TextInputType.emailAddress),
               const SizedBox(height: 16),
               _buildSectionTitle('Shipping Address'),
-              _buildTextField('Shipping Address', _shippingAddressController, required: true, maxLines: 2),
+              _buildTextField('Shipping Address', _shippingAddressController,
+                  required: true, maxLines: 2),
               Row(
                 children: [
-                  Expanded(child: _buildTextField('Zipcode', _shippingZipcodeController, keyboardType: TextInputType.number)),
+                  Expanded(
+                      child: _buildTextField(
+                          'Zipcode', _shippingZipcodeController,
+                          keyboardType: TextInputType.number)),
                   const SizedBox(width: 12),
-                  Expanded(child: _buildTextField('Landmark', _shippingLandmarkController)),
+                  Expanded(
+                      child: _buildTextField(
+                          'Landmark', _shippingLandmarkController)),
                 ],
               ),
-
               Material(
                 color: Colors.transparent,
                 child: CheckboxListTile(
-                  title: Text('Billing address same as shipping', style: TextStyle(fontSize: 14, color: context.color.textDefaultColor)),
+                  title: Text('Billing address same as shipping',
+                      style: TextStyle(
+                          fontSize: 14, color: context.color.textDefaultColor)),
                   value: _isBillingSameAsShipping,
                   controlAffinity: ListTileControlAffinity.leading,
                   contentPadding: EdgeInsets.zero,
@@ -230,28 +260,30 @@ class _EcommerceCheckoutScreenState extends State<EcommerceCheckoutScreen> {
                   },
                 ),
               ),
-
               if (!_isBillingSameAsShipping) ...[
                 const SizedBox(height: 16),
                 _buildSectionTitle('Billing Address'),
-                _buildTextField('Billing Address', _billingAddressController, maxLines: 2),
+                _buildTextField('Billing Address', _billingAddressController,
+                    maxLines: 2),
                 Row(
                   children: [
-                    Expanded(child: _buildTextField('Zipcode', _billingZipcodeController, keyboardType: TextInputType.number)),
+                    Expanded(
+                        child: _buildTextField(
+                            'Zipcode', _billingZipcodeController,
+                            keyboardType: TextInputType.number)),
                     const SizedBox(width: 12),
-                    Expanded(child: _buildTextField('Landmark', _billingLandmarkController)),
+                    Expanded(
+                        child: _buildTextField(
+                            'Landmark', _billingLandmarkController)),
                   ],
                 ),
               ],
-
               const SizedBox(height: 16),
               _buildSectionTitle('Payment Method'),
               _buildPaymentModeSelector(),
-
               const SizedBox(height: 16),
               _buildSectionTitle('Special Instructions'),
               _buildTextField('Order Remarks', _remarksController, maxLines: 2),
-
               BlocConsumer<CartCubit, CartState>(
                 listener: (context, cartState) {
                   if (cartState is CartSuccess &&
@@ -285,7 +317,8 @@ class _EcommerceCheckoutScreenState extends State<EcommerceCheckoutScreen> {
                             color: context.color.secondaryColor,
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(
-                              color: context.color.borderColor.withValues(alpha: 0.6),
+                              color: context.color.borderColor
+                                  .withValues(alpha: 0.6),
                             ),
                           ),
                           child: CartPriceSummaryRows(
@@ -299,17 +332,21 @@ class _EcommerceCheckoutScreenState extends State<EcommerceCheckoutScreen> {
                   );
                 },
               ),
-
               const SizedBox(height: 24),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: context.color.territoryColor,
                   padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10)),
                   elevation: 0,
                 ),
                 onPressed: _submitCheckout,
-                child: Text('Place Order', style: TextStyle(color: context.color.buttonColor, fontSize: 16, fontWeight: FontWeight.bold)),
+                child: Text('Place Order',
+                    style: TextStyle(
+                        color: context.color.buttonColor,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold)),
               ),
               const SizedBox(height: 24),
             ],
@@ -333,7 +370,8 @@ class _EcommerceCheckoutScreenState extends State<EcommerceCheckoutScreen> {
     );
   }
 
-  Widget _buildTextField(String label, TextEditingController controller, {bool required = false, int maxLines = 1, TextInputType? keyboardType}) {
+  Widget _buildTextField(String label, TextEditingController controller,
+      {bool required = false, int maxLines = 1, TextInputType? keyboardType}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: TextFormField(
@@ -344,10 +382,17 @@ class _EcommerceCheckoutScreenState extends State<EcommerceCheckoutScreen> {
         decoration: InputDecoration(
           labelText: label + (required ? ' *' : ''),
           labelStyle: TextStyle(color: context.color.textLightColor),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: context.color.borderColor)),
-          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: context.color.borderColor)),
-          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: context.color.territoryColor)),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(color: context.color.borderColor)),
+          enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(color: context.color.borderColor)),
+          focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(color: context.color.territoryColor)),
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         ),
         validator: required
             ? (value) {
@@ -383,7 +428,10 @@ class _EcommerceCheckoutScreenState extends State<EcommerceCheckoutScreen> {
           Divider(height: 1, color: context.color.borderColor),
           */
           RadioListTile<String>(
-            title: Text('Pay Online', style: TextStyle(color: context.color.textDefaultColor, fontWeight: FontWeight.w600)),
+            title: Text('Pay Online',
+                style: TextStyle(
+                    color: context.color.textDefaultColor,
+                    fontWeight: FontWeight.w600)),
             value: 'ONLINE',
             groupValue: _paymentMode,
             activeColor: context.color.territoryColor,
